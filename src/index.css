@@ -1,0 +1,414 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* App interno — dark premium warm-neutral (estilo Linear/Cursor app) */
+    --background: 40 8% 6%;          /* near-black quente */
+    --foreground: 40 10% 92%;
+
+    --card: 40 7% 9%;                /* superfície elevada */
+    --card-foreground: 40 10% 92%;
+
+    --popover: 40 8% 8%;
+    --popover-foreground: 40 10% 92%;
+
+    /* Primary — branco quente (botões sólidos) */
+    --primary: 42 18% 94%;
+    --primary-foreground: 40 10% 8%;
+    --primary-glow: 40 10% 60%;
+
+    --secondary: 40 6% 14%;          /* superfície de hover */
+    --secondary-foreground: 40 8% 88%;
+
+    --muted: 40 6% 13%;
+    --muted-foreground: 40 5% 55%;
+
+    --accent: 40 6% 16%;
+    --accent-foreground: 40 10% 92%;
+
+    --destructive: 4 62% 52%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 40 5% 16%;
+    --input: 40 6% 14%;
+    --ring: 40 8% 48%;
+
+    --radius: 0.875rem;
+
+    /* Custom tokens — quentes e sóbrios */
+    --glow-primary: 40 12% 62%;
+    --glow-secondary: 40 8% 45%;
+    --surface-glass: 40 8% 8%;
+    --surface-elevated: 40 7% 11%;
+    --success: 152 38% 52%;
+    --success-foreground: 152 45% 80%;
+    --warning: 40 80% 58%;
+    --warning-foreground: 40 90% 82%;
+    --danger: 6 64% 58%;
+    --danger-foreground: 6 70% 82%;
+    --temperature-very-cold: 210 78% 68%;
+    --temperature-cold: 188 70% 62%;
+    --temperature-warm: 45 88% 61%;
+    --temperature-hot: 25 88% 60%;
+    --temperature-very-hot: 5 72% 59%;
+
+    /* Gradients — quente, sóbrio */
+    --gradient-hero: radial-gradient(ellipse 70% 50% at 50% 0%, hsl(42 18% 90% / 0.05) 0%, transparent 70%);
+    --gradient-card: linear-gradient(180deg, hsl(40 7% 11%) 0%, hsl(40 8% 7%) 100%);
+    --gradient-accent: linear-gradient(135deg, hsl(42 18% 92%) 0%, hsl(40 10% 65%) 100%);
+    --gradient-text: linear-gradient(180deg, hsl(42 18% 96%) 0%, hsl(40 8% 64%) 100%);
+    --gradient-brand: linear-gradient(180deg, hsl(42 18% 94%) 0%, hsl(40 8% 60%) 100%);
+    --gradient-glow: radial-gradient(600px circle at var(--mouse-x, 50%) var(--mouse-y, 50%), hsl(42 18% 90% / 0.05) 0%, transparent 60%);
+    --gradient-mesh: radial-gradient(at 50% 0%, hsl(42 18% 88% / 0.04) 0px, transparent 55%);
+
+    --sidebar-background: 40 8% 5%;
+    --sidebar-foreground: 40 5% 55%;
+    --sidebar-primary: 42 18% 94%;
+    --sidebar-primary-foreground: 40 10% 8%;
+    --sidebar-accent: 40 6% 14%;
+    --sidebar-accent-foreground: 40 8% 88%;
+    --sidebar-border: 40 5% 16%;
+    --sidebar-ring: 40 8% 48%;
+  }
+
+  /*
+   * Tema "creme" da landing (clienthub.site) — identidade visual do
+   * cursor.com/get-started: fundo creme quente, texto carvão, pills escuros.
+   * Escopado à landing para não afetar o app interno (tema escuro / ag-grid).
+   */
+  .theme-cream {
+    /* Paleta quente em camadas — sem branco puro (estilo cursor.com) */
+    --background: 44 22% 95%;        /* creme base #f2f0ea */
+    --foreground: 42 11% 14%;        /* carvão quente #272620 */
+
+    --card: 44 38% 97.5%;            /* off-white quente #faf8f2 (nunca #fff) */
+    --card-foreground: 42 11% 14%;
+
+    --popover: 44 38% 97.5%;
+    --popover-foreground: 42 11% 14%;
+
+    --primary: 40 10% 14%;           /* pill carvão quente */
+    --primary-foreground: 44 30% 97%;
+    --primary-glow: 40 8% 26%;
+
+    --secondary: 42 18% 89%;         /* bege chip #e8e4da */
+    --secondary-foreground: 42 11% 14%;
+
+    --muted: 43 22% 92%;             /* superfície bege suave */
+    --muted-foreground: 40 6% 38%;   /* cinza quente para texto secundário */
+
+    --accent: 42 20% 90%;
+    --accent-foreground: 42 11% 14%;
+
+    --border: 42 15% 84%;            /* borda quente visível e suave */
+    --input: 42 16% 88%;
+    --ring: 40 8% 46%;
+
+    --surface-glass: 44 22% 95%;
+    --surface-elevated: 44 38% 98%;
+
+    --gradient-hero: radial-gradient(ellipse 80% 60% at 50% -8%, hsl(38 40% 84% / 0.7) 0%, transparent 72%);
+    --gradient-card: linear-gradient(180deg, hsl(44 40% 98%) 0%, hsl(44 28% 96%) 100%);
+    --gradient-text: linear-gradient(180deg, hsl(42 11% 14%) 0%, hsl(40 8% 33%) 100%);
+    --gradient-brand: linear-gradient(180deg, hsl(42 11% 14%) 0%, hsl(40 8% 35%) 100%);
+    --gradient-glow: radial-gradient(600px circle at var(--mouse-x, 50%) var(--mouse-y, 50%), hsl(40 25% 68% / 0.28) 0%, transparent 60%);
+    --gradient-mesh: radial-gradient(at 50% 0%, hsl(38 40% 82% / 0.55) 0px, transparent 55%);
+  }
+}
+
+.client-map-marker-wrapper,
+.client-map-cluster-wrapper {
+  background: transparent;
+  border: 0;
+}
+
+.client-map-marker {
+  display: flex;
+  width: 30px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid hsl(var(--card));
+  border-radius: 999px;
+  background: var(--marker-color);
+  color: hsl(var(--background));
+  font-size: 13px;
+  font-weight: 800;
+  box-shadow: 0 3px 14px hsl(var(--background) / 0.65);
+  transition: transform 160ms ease, box-shadow 160ms ease;
+}
+
+.client-map-marker:hover {
+  transform: scale(1.2);
+  box-shadow: 0 0 0 4px hsl(var(--foreground) / 0.28), 0 4px 18px hsl(var(--background) / 0.8);
+}
+
+.client-map-cluster {
+  display: flex;
+  width: 54px;
+  height: 54px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid hsl(var(--foreground) / 0.7);
+  border-radius: 999px;
+  background: hsl(var(--card) / 0.94);
+  color: hsl(var(--foreground));
+  box-shadow: 0 4px 20px hsl(var(--background) / 0.75);
+  backdrop-filter: blur(8px);
+}
+
+.client-map-cluster strong {
+  font-size: 15px;
+  line-height: 1;
+}
+
+.client-map-cluster small {
+  margin-top: 3px;
+  font-size: 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.leaflet-container {
+  background: hsl(var(--secondary));
+  font-family: "Inter", system-ui, sans-serif;
+}
+
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background: hsl(44 22% 95%);
+  color: hsl(42 11% 14%);
+}
+
+.leaflet-tooltip {
+  border-color: hsl(var(--border));
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    letter-spacing: -0.011em;
+  }
+}
+
+/* Utility classes */
+@layer utilities {
+  .text-gradient {
+    background: var(--gradient-text);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .bg-gradient-hero {
+    background: var(--gradient-hero);
+  }
+
+  .bg-gradient-card {
+    background: var(--gradient-card);
+  }
+
+  .bg-gradient-accent {
+    background: var(--gradient-accent);
+  }
+
+  .glass {
+    background: hsl(var(--background) / 0.7);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid hsl(var(--border) / 0.8);
+  }
+
+  .glow-sm {
+    box-shadow: 0 0 0 1px hsl(0 0% 100% / 0.04);
+  }
+
+  .glow-md {
+    box-shadow: 0 24px 80px -24px hsl(0 0% 0% / 0.8), 0 0 0 1px hsl(0 0% 100% / 0.05);
+  }
+
+  .glow-lg {
+    box-shadow: 0 40px 120px -32px hsl(0 0% 0% / 0.9), 0 0 0 1px hsl(0 0% 100% / 0.06);
+  }
+
+  .bg-gradient-brand {
+    background: var(--gradient-brand);
+  }
+
+  .bg-mesh {
+    background: var(--gradient-mesh);
+  }
+
+  .text-gradient-brand {
+    background: var(--gradient-brand);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .font-mono {
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  /* Shell interno — alinhado à landing (mesh + grelha suave) */
+  .app-shell-bg {
+    @apply pointer-events-none fixed inset-0 z-0 overflow-hidden;
+  }
+  .app-shell-bg-mesh {
+    @apply absolute inset-0 bg-mesh opacity-[0.35];
+  }
+  .app-shell-bg-grid {
+    @apply absolute inset-0 grid-bg opacity-40;
+  }
+  .app-card-surface {
+    @apply rounded-xl border border-border bg-card/90 backdrop-blur-sm transition-all duration-200;
+    box-shadow: 0 1px 0 hsl(var(--border) / 0.5);
+  }
+  .app-card-surface:hover {
+    @apply border-border/80;
+    box-shadow: 0 0 40px hsl(var(--glow-primary) / 0.08);
+  }
+}
+
+/* Grid background — sutil, estilo Cursor */
+.grid-bg {
+  background-image:
+    linear-gradient(hsl(var(--border) / 0.5) 1px, transparent 1px),
+    linear-gradient(90deg, hsl(var(--border) / 0.5) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: radial-gradient(ellipse 70% 55% at 50% 0%, black 10%, transparent 65%);
+}
+
+/* Linha divisória sutil de seção */
+.hairline {
+  border-top: 1px solid hsl(var(--border) / 0.7);
+}
+
+/*
+ * Overrides do tema creme (landing) — fora de @layer para terem
+ * precedência sobre os utilitários .glow-*, .grid-bg e .glass.
+ */
+.theme-cream .glow-sm {
+  box-shadow: 0 0 0 1px hsl(45 9% 85%);
+}
+.theme-cream .glow-md {
+  box-shadow: 0 24px 60px -30px hsl(45 14% 25% / 0.25), 0 0 0 1px hsl(45 9% 85%);
+}
+.theme-cream .glow-lg {
+  box-shadow: 0 40px 90px -36px hsl(45 14% 22% / 0.3), 0 0 0 1px hsl(45 9% 85%);
+}
+.theme-cream .grid-bg {
+  background-image:
+    linear-gradient(hsl(var(--border) / 0.6) 1px, transparent 1px),
+    linear-gradient(90deg, hsl(var(--border) / 0.6) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: radial-gradient(ellipse 70% 55% at 50% 0%, black 5%, transparent 60%);
+}
+.theme-cream .glass {
+  background: hsl(var(--background) / 0.75);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid hsl(var(--border));
+}
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: hsl(var(--border)); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: hsl(var(--muted-foreground)); }
+
+/*
+ * AG Grid — integração com o tema ClientHub (modo escuro).
+ * Requer theme={AG_GRID_THEME_LEGACY} em cada <AgGridReact /> para as classes
+ * ag-theme-quartz-dark aplicarem (v33+ usa Theming API por defeito).
+ */
+.ag-grid-app.ag-theme-quartz-dark {
+  --ag-background-color: hsl(var(--card));
+  --ag-foreground-color: hsl(var(--foreground));
+  --ag-border-color: hsl(var(--border));
+  --ag-secondary-border-color: hsl(var(--border) / 0.85);
+  --ag-header-background-color: hsl(var(--secondary));
+  --ag-tooltip-background-color: hsl(var(--popover));
+  --ag-subheader-background-color: hsl(var(--secondary));
+  --ag-row-hover-color: hsl(var(--secondary) / 0.85);
+  --ag-selected-row-background-color: hsl(var(--primary) / 0.12);
+  --ag-active-color: hsl(var(--primary));
+  --ag-checkbox-checked-color: hsl(var(--primary));
+  --ag-font-family: "Sora", "Inter", system-ui, sans-serif;
+  --ag-font-size: 13px;
+  --ag-card-shadow: none;
+  --ag-popup-shadow: 0 12px 40px hsl(0 0% 0% / 0.45);
+  border-radius: 0.75rem;
+  overflow: hidden;
+  color-scheme: dark;
+}
+
+.ag-grid-app .ag-root-wrapper {
+  border-radius: inherit;
+}
+
+.ag-grid-app .ag-header-cell-label {
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 11px;
+  font-weight: 700;
+  color: hsl(var(--muted-foreground));
+}
+
+.ag-grid-app .ag-cell {
+  display: flex;
+  align-items: center;
+  color: hsl(var(--foreground));
+}
+
+.ag-grid-app .ag-row-odd:not(.ag-row-selected) {
+  background-color: hsl(var(--card) / 0.92);
+}
+
+.ag-grid-kanban.ag-theme-quartz-dark {
+  --ag-header-height: 0;
+  --ag-row-height: 148px;
+  --ag-font-size: 12px;
+}
+
+.ag-grid-kanban .ag-header,
+.ag-grid-kanban .ag-header-row {
+  min-height: 0 !important;
+  height: 0 !important;
+  border: none !important;
+  overflow: hidden;
+}
+
+.ag-grid-kanban .ag-cell {
+  align-items: flex-start;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+/* Animations */
+@keyframes float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-20px); }
+}
+
+@keyframes pulse-glow {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 1; }
+}
+
+@keyframes orbit {
+  0% { transform: rotate(0deg) translateX(120px) rotate(0deg); }
+  100% { transform: rotate(360deg) translateX(120px) rotate(-360deg); }
+}
