@@ -1,40 +1,55 @@
 import { useMemo } from "react";
 import { useData } from "@/contexts/DataContext";
+import {
+  hasPermission,
+  type Permission,
+  canMutateClients,
+} from "@/domain/permissions";
+import { memberRoleLegacy } from "@/data/seedData";
 import type { WorkspaceRole } from "@/data/seedData";
 
-/**
- * Permissões no workspace atual.
- * - owner / admin: podem alterar dados e gerir utilizadores
- * - gestor: navega em todas as áreas, sem mutações (só leitura)
- */
 export function useWorkspacePermissions() {
-  const { currentUser, currentWorkspaceId, workspaceMembers, workspaces } = useData();
+  const {
+    currentUser,
+    currentWorkspaceId,
+    workspaceMembers,
+    workspaces,
+    currentPermissions,
+    can,
+  } = useData();
 
-  const role: WorkspaceRole | null = useMemo(() => {
+  const currentMember = useMemo(() => {
     if (!currentUser || currentWorkspaceId == null) return null;
-    const m = workspaceMembers.find(
-      (x) => x.workspaceId === currentWorkspaceId && x.userId === currentUser.id
+    return (
+      workspaceMembers.find(
+        (member) => member.workspaceId === currentWorkspaceId && member.userId === currentUser.id
+      ) ?? null
     );
-    return m?.role ?? null;
   }, [currentUser, currentWorkspaceId, workspaceMembers]);
 
-  const canMutate = role === "owner" || role === "admin";
+  const role: WorkspaceRole | null = useMemo(() => {
+    if (!currentMember) return null;
+    return memberRoleLegacy(currentMember);
+  }, [currentMember]);
+
+  const canMutate = canMutateClients(currentPermissions);
   const isGestor = role === "gestor";
   const isOwner = useMemo(() => {
     if (!currentWorkspaceId || !currentUser) return false;
-    const ws = workspaces.find((w) => w.id === currentWorkspaceId);
+    const ws = workspaces.find((workspace) => workspace.id === currentWorkspaceId);
     return ws?.ownerId === currentUser.id;
   }, [currentWorkspaceId, currentUser, workspaces]);
 
-  /** Detentor da licença (ownerId do workspace): cadastra utilizadores e perfis neste espaço */
-  const canManageUsers = useMemo(() => {
-    if (!currentWorkspaceId || !currentUser) return false;
-    const ws = workspaces.find((w) => w.id === currentWorkspaceId);
-    return ws?.ownerId === currentUser.id;
-  }, [currentWorkspaceId, currentUser, workspaces]);
+  const canManageUsers = can("users.create") || can("users.edit") || can("users.remove");
+
+  const has = (permission: Permission) => hasPermission(currentPermissions, permission);
 
   return {
     role,
+    rolePreset: currentMember?.rolePreset ?? null,
+    permissions: currentPermissions,
+    can,
+    has,
     canMutate,
     isGestor,
     isOwner,

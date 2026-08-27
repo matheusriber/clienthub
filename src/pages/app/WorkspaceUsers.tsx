@@ -1,21 +1,23 @@
 import { useCallback, useMemo, useState } from "react";
 import { useData } from "@/contexts/DataContext";
 import { useWorkspacePermissions } from "@/hooks/useWorkspacePermissions";
-import type { WorkspaceMember, WorkspaceRole } from "@/data/seedData";
+import {
+  PERMISSION_GROUPS,
+  ROLE_PRESET_LABELS,
+  detectCustomPreset,
+  permissionsFromPreset,
+  type Permission,
+  type RolePreset,
+} from "@/domain/permissions";
+import { memberRoleLegacy } from "@/data/seedData";
+import type { WorkspaceMember } from "@/data/seedData";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Trash2, UserPlus } from "lucide-react";
 
-const roleLabel: Record<WorkspaceRole, string> = {
-  owner: "Detentor da licença",
-  admin: "Administrador",
-  gestor: "Gestor (só leitura)",
-};
-
-function memberRowLabel(role: WorkspaceRole): string {
-  return roleLabel[role];
-}
+const INVITE_PRESETS: RolePreset[] = ["admin", "viewer", "comercial", "customer_success", "implantation"];
 
 const WorkspaceUsers = () => {
   const {
@@ -23,7 +25,7 @@ const WorkspaceUsers = () => {
     workspaceMembers,
     inviteWorkspaceMember,
     removeWorkspaceMember,
-    setWorkspaceMemberRole,
+    updateWorkspaceMemberAccess,
     currentWorkspaceId,
     workspaces,
   } = useData();
@@ -31,9 +33,13 @@ const WorkspaceUsers = () => {
 
   const [nome, setNome] = useState("");
   const [email, setEmail] = useState("");
-  const [senha, setSenha] = useState("");
-  const [inviteRole, setInviteRole] = useState<"admin" | "gestor">("gestor");
+  const [inviteRole, setInviteRole] = useState<RolePreset>("viewer");
+  const [invitePermissions, setInvitePermissions] = useState<Permission[]>(() =>
+    permissionsFromPreset("viewer")
+  );
   const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
   const workspace = useMemo(
     () => (currentWorkspaceId != null ? workspaces.find((w) => w.id === currentWorkspaceId) : undefined),
@@ -46,41 +52,69 @@ const WorkspaceUsers = () => {
   }, [workspaceMembers, currentWorkspaceId]);
 
   const rows = useMemo(() => {
-    return members.map((m) => {
-      const u = userDirectory.find((x) => x.id === m.userId);
-      return { member: m, user: u };
+    return members.map((member) => {
+      const user = userDirectory.find((entry) => entry.id === member.userId);
+      return { member, user };
     });
   }, [members, userDirectory]);
+
+  const handlePresetChange = useCallback((preset: RolePreset) => {
+    setInviteRole(preset);
+    setInvitePermissions(permissionsFromPreset(preset));
+  }, []);
+
+  const toggleInvitePermission = useCallback((permission: Permission, checked: boolean) => {
+    setInvitePermissions((current) => {
+      const next = checked
+        ? [...new Set([...current, permission])]
+        : current.filter((entry) => entry !== permission);
+      setInviteRole(detectCustomPreset(inviteRole, next));
+      return next;
+    });
+  }, [inviteRole]);
 
   const addMember = useCallback(async () => {
     if (!canManageUsers || currentWorkspaceId == null || !workspace) return;
     setError(null);
-    const res = await inviteWorkspaceMember(nome, email, senha, inviteRole);
+    setSuccess(null);
+    setLoading(true);
+    const resolvedPreset = detectCustomPreset(inviteRole, invitePermissions);
+    const res = await inviteWorkspaceMember(nome, email, resolvedPreset, invitePermissions);
+    setLoading(false);
     if (!res.ok) {
-      setError(res.error ?? "Não foi possível adicionar o utilizador.");
+      setError(res.error ?? "Não foi possível enviar o convite.");
       return;
     }
+    setSuccess("Convite enviado. A pessoa receberá um e-mail para ativar a conta e definir a senha.");
     setNome("");
     setEmail("");
-    setSenha("");
-  }, [canManageUsers, currentWorkspaceId, workspace, nome, email, senha, inviteRole, inviteWorkspaceMember]);
+  }, [
+    canManageUsers,
+    currentWorkspaceId,
+    workspace,
+    nome,
+    email,
+    inviteRole,
+    invitePermissions,
+    inviteWorkspaceMember,
+  ]);
 
   const removeMember = useCallback(
-    (m: WorkspaceMember) => {
+    async (member: WorkspaceMember) => {
       if (!canManageUsers || currentWorkspaceId == null || !workspace) return;
-      if (m.role === "owner" || m.userId === workspace.ownerId) return;
-      removeWorkspaceMember(m.userId);
+      if (member.rolePreset === "owner" || member.userId === workspace.ownerId) return;
+      await removeWorkspaceMember(member.id);
     },
     [canManageUsers, currentWorkspaceId, workspace, removeWorkspaceMember]
   );
 
-  const updateMemberRole = useCallback(
-    (m: WorkspaceMember, role: "admin" | "gestor") => {
+  const updateMemberPreset = useCallback(
+    async (member: WorkspaceMember, preset: RolePreset) => {
       if (!canManageUsers || currentWorkspaceId == null || !workspace) return;
-      if (m.role === "owner" || m.userId === workspace.ownerId) return;
-      setWorkspaceMemberRole(m.userId, role);
+      if (member.rolePreset === "owner" || member.userId === workspace.ownerId) return;
+      await updateWorkspaceMemberAccess(member.id, preset, permissionsFromPreset(preset));
     },
-    [canManageUsers, currentWorkspaceId, workspace, setWorkspaceMemberRole]
+    [canManageUsers, currentWorkspaceId, workspace, updateWorkspaceMemberAccess]
   );
 
   if (!workspace) return null;
@@ -88,7 +122,7 @@ const WorkspaceUsers = () => {
   if (!canManageUsers) {
     return (
       <div className="rounded-xl border border-border/80 bg-secondary/20 p-6 text-sm text-muted-foreground">
-        Apenas o detentor da licença deste espaço pode gerir utilizadores e perfis.
+        Você não tem permissão para gerir utilizadores neste espaço.
       </div>
     );
   }
@@ -98,17 +132,14 @@ const WorkspaceUsers = () => {
       <div>
         <div className="text-base font-bold text-foreground">Utilizadores do espaço</div>
         <p className="mt-1 text-xs text-muted-foreground">
-          Convide equipa com perfil <span className="font-semibold text-foreground">Administrador</span> (pode alterar
-          dados) ou <span className="font-semibold text-foreground">Gestor</span> (navega em todo o sistema em modo
-          leitura). O detentor da
-          licença mantém acesso total.
+          Convites são enviados por e-mail. A pessoa define a própria senha ao ativar a conta.
         </p>
       </div>
 
       <div className="app-card-surface rounded-xl border border-border/60 p-5">
         <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-foreground">
           <UserPlus size={18} className="text-primary" />
-          Adicionar utilizador
+          Convidar utilizador
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2 sm:col-span-2">
@@ -116,49 +147,67 @@ const WorkspaceUsers = () => {
             <Input
               id="wu-nome"
               value={nome}
-              onChange={(e) => setNome(e.target.value)}
+              onChange={(event) => setNome(event.target.value)}
               placeholder="Nome completo"
               className="bg-secondary/40"
             />
           </div>
-          <div className="space-y-2">
+          <div className="space-y-2 sm:col-span-2">
             <Label htmlFor="wu-email">E-mail</Label>
             <Input
               id="wu-email"
               type="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(event) => setEmail(event.target.value)}
               placeholder="email@empresa.com"
               className="bg-secondary/40"
             />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="wu-senha">Senha (novos utilizadores)</Label>
-            <Input
-              id="wu-senha"
-              type="password"
-              value={senha}
-              onChange={(e) => setSenha(e.target.value)}
-              placeholder="Mín. 8 caracteres se o e-mail for novo"
-              className="bg-secondary/40"
-            />
-          </div>
           <div className="space-y-2 sm:col-span-2">
-            <Label htmlFor="wu-perfil">Perfil no espaço</Label>
+            <Label htmlFor="wu-perfil">Perfil base</Label>
             <select
               id="wu-perfil"
               value={inviteRole}
-              onChange={(e) => setInviteRole(e.target.value as "admin" | "gestor")}
-              className="flex h-10 w-full max-w-md rounded-md border border-input bg-secondary/50 px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onChange={(event) => handlePresetChange(event.target.value as RolePreset)}
+              className="flex h-10 w-full max-w-md rounded-md border border-input bg-secondary/50 px-3 py-2 text-sm"
             >
-              <option value="gestor">Gestor — visualização (sem editar ou excluir)</option>
-              <option value="admin">Administrador — pode alterar dados como o detentor</option>
+              {INVITE_PRESETS.map((preset) => (
+                <option key={preset} value={preset}>
+                  {ROLE_PRESET_LABELS[preset]}
+                </option>
+              ))}
+              <option value="custom">Personalizado</option>
             </select>
           </div>
         </div>
+
+        <div className="mt-5 grid gap-4 md:grid-cols-2">
+          {PERMISSION_GROUPS.map((group) => (
+            <div key={group.title} className="rounded-lg border border-border/60 p-3">
+              <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                {group.title}
+              </div>
+              <div className="space-y-2">
+                {group.permissions.map((permission) => (
+                  <label key={permission} className="flex items-center gap-2 text-xs">
+                    <Checkbox
+                      checked={invitePermissions.includes(permission)}
+                      onCheckedChange={(checked) =>
+                        toggleInvitePermission(permission, checked === true)
+                      }
+                    />
+                    <span>{permission}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+
         {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
-        <Button type="button" className="mt-4" onClick={() => void addMember()}>
-          Adicionar ao espaço
+        {success && <p className="mt-3 text-sm text-primary">{success}</p>}
+        <Button type="button" className="mt-4" disabled={loading} onClick={() => void addMember()}>
+          {loading ? "Enviando convite…" : "Enviar convite"}
         </Button>
       </div>
 
@@ -168,35 +217,46 @@ const WorkspaceUsers = () => {
           {rows.length === 0 ? (
             <div className="px-4 py-8 text-center text-sm text-muted-foreground">Nenhum membro.</div>
           ) : (
-            rows.map(({ member: m, user: u }) => {
-              const isOwnerRow = m.role === "owner" || m.userId === workspace.ownerId;
+            rows.map(({ member, user }) => {
+              const isOwnerRow = member.rolePreset === "owner" || member.userId === workspace.ownerId;
+              const legacyRole = memberRoleLegacy(member);
               return (
-                <div key={`${m.workspaceId}-${m.userId}`} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                <div key={member.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
                   <div className="min-w-0 flex-1">
-                    <div className="truncate font-medium text-foreground">{u?.nome ?? `Utilizador #${m.userId}`}</div>
-                    <div className="truncate text-xs text-muted-foreground">{u?.email ?? "—"}</div>
+                    <div className="truncate font-medium text-foreground">
+                      {user?.nome ?? `Utilizador`}
+                    </div>
+                    <div className="truncate text-xs text-muted-foreground">{user?.email ?? "—"}</div>
+                    <div className="mt-1 text-[10px] uppercase tracking-wide text-muted-foreground">
+                      {member.status === "pending" ? "Convite pendente" : "Ativo"} · {legacyRole}
+                    </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {isOwnerRow ? (
                       <span className="rounded-md bg-primary/15 px-2.5 py-1 text-[11px] font-semibold text-primary">
-                        {memberRowLabel("owner")}
+                        {ROLE_PRESET_LABELS.owner}
                       </span>
                     ) : (
                       <>
                         <select
-                          value={m.role === "admin" ? "admin" : "gestor"}
-                          onChange={(e) => updateMemberRole(m, e.target.value as "admin" | "gestor")}
+                          value={member.rolePreset === "custom" ? "admin" : member.rolePreset}
+                          onChange={(event) =>
+                            void updateMemberPreset(member, event.target.value as RolePreset)
+                          }
                           className="h-9 rounded-md border border-input bg-secondary/50 px-2 text-xs font-medium"
                         >
-                          <option value="gestor">Gestor</option>
-                          <option value="admin">Administrador</option>
+                          {INVITE_PRESETS.map((preset) => (
+                            <option key={preset} value={preset}>
+                              {ROLE_PRESET_LABELS[preset]}
+                            </option>
+                          ))}
                         </select>
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon"
                           className="h-9 w-9 text-muted-foreground hover:text-destructive"
-                          onClick={() => removeMember(m)}
+                          onClick={() => void removeMember(member)}
                           aria-label="Remover do espaço"
                         >
                           <Trash2 size={16} />

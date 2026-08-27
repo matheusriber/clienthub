@@ -11,7 +11,7 @@ function update(overrides: Partial<Parameters<typeof updateCustomerTemperature>[
     clientId: client.id,
     temperature: "HOT",
     note: "Cliente interessado em expansão.",
-    actor: { id: 10, name: "Maria Comercial" },
+    actor: { id: "user-10", name: "Maria Comercial" },
     canMutate: true,
     changedAt: "2026-08-26T13:32:00.000Z",
     historyId: "history-1",
@@ -30,7 +30,7 @@ describe("updateCustomerTemperature", () => {
       expect.objectContaining({
         previousTemperature: null,
         temperature: "HOT",
-        changedById: 10,
+        changedById: "user-10",
         note: "Cliente interessado em expansão.",
       }),
     ]);

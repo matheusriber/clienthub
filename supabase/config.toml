@@ -1,0 +1,11 @@
+project_id = "bqumtfdqkxtrlurqjzoq"
+
+[api]
+enabled = true
+schemas = ["public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[auth]
+site_url = "https://clienthub.space"
+additional_redirect_urls = ["http://localhost:8080/**", "https://clienthub.space/**"]

@@ -166,8 +166,8 @@ function KanbanColumn({
 }
 
 const ImplantationBoard = () => {
-  const { implantationCards, setImplantationCards, canMutateWorkspace } = useData();
-  const readOnly = !canMutateWorkspace;
+  const { implantationCards, setImplantationCards, can } = useData();
+  const readOnly = !can("implantation.edit");
   const [dropOver, setDropOver] = useState<ImplantationStatus | null>(null);
   const [sheetId, setSheetId] = useState<number | null>(null);
 

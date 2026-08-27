@@ -11,9 +11,18 @@ const Register = () => {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
-  const { register, isAuthenticated } = useData();
+  const { register, isAuthenticated, isPasswordRecovery, authReady } = useData();
   const navigate = useNavigate();
 
+  if (!authReady) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-sm text-muted-foreground">
+        Restaurando sessão…
+      </div>
+    );
+  }
+
+  if (isPasswordRecovery) return <Navigate to="/redefinir-senha" replace />;
   if (isAuthenticated) return <Navigate to="/app" replace />;
 
   const handleSubmit = async (e: React.FormEvent) => {

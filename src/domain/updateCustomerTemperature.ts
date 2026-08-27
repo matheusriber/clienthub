@@ -7,7 +7,7 @@ import {
 export type TemperatureUpdateStatus = "ok" | "forbidden" | "not-found" | "invalid";
 
 interface TemperatureActor {
-  id: number;
+  id: string;
   name: string;
 }
 

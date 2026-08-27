@@ -10,15 +10,9 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
+import type { Session } from "@supabase/supabase-js";
 import type { Client, Ticket, NpsResponse, ImplantationCard } from "@/data/seedData";
 import {
-  seedClients,
-  seedTickets,
-  seedNps,
-  seedImplantationCards,
-  seedUsers,
-  seedWorkspaces,
-  seedWorkspaceMembers,
   emptyWorkspaceSlice,
   nextId,
   normalizeClient,
@@ -27,7 +21,6 @@ import {
   type User,
   type Workspace,
   type WorkspaceMember,
-  type WorkspaceRole,
   type LicenseType,
   type WorkspaceDataSlice,
 } from "@/data/seedData";
@@ -44,96 +37,82 @@ import {
   validateCustomerAddress,
   type CustomerLocation,
 } from "@/domain/customerLocation";
-
-function normalizeWorkspaceMembers(raw: WorkspaceMember[]): WorkspaceMember[] {
-  return raw.map((m) => ({
-    ...m,
-    role: ((m.role as string) === "member" ? "gestor" : m.role) as WorkspaceRole,
-  }));
-}
-
 import {
-  safeParseJson,
-  isValidEmail,
-  sanitizeText,
-  parsePositiveInt,
-  verifyUserPassword,
-  withHashedPassword,
-  persistSession,
-  clearSession,
-  verifySessionToken,
-  checkLoginRateLimit,
-  recordLoginFailure,
-  resetLoginAttempts,
-  stripUserSecrets,
-  userForStorage,
-} from "@/lib/security";
-
-function loadJson<T>(key: string, fallback: T): T {
-  return safeParseJson(localStorage.getItem(key), fallback);
-}
+  canMutateClients,
+  hasPermission,
+  permissionsFromPreset,
+  type Permission,
+  type RolePreset,
+} from "@/domain/permissions";
+import { appBaseUrl, supabase } from "@/lib/supabase/client";
+import {
+  activatePendingMemberships,
+  fetchMembershipBundle,
+  fetchWorkspaceProfiles,
+  profileToUser,
+  readStoredWorkspaceId,
+  replaceMemberPermissions,
+  storeWorkspaceId,
+  upsertWorkspaceMember,
+} from "@/lib/supabase/memberships";
+import { loadWorkspaceSlice, persistWorkspaceSlice } from "@/lib/supabase/workspaceData";
+import { isValidEmail, sanitizeText } from "@/lib/security";
+import {
+  GENERIC_RESET_MESSAGE,
+  MIN_PASSWORD_LENGTH,
+  passwordResetRedirectTo,
+} from "@/lib/auth/passwordRecovery";
+import type { AuthChangeEvent } from "@supabase/supabase-js";
 
 function isWorkspaceMember(
   members: WorkspaceMember[],
-  userId: number,
-  workspaceId: number
+  userId: string,
+  workspaceId: string
 ): boolean {
-  return members.some((m) => m.workspaceId === workspaceId && m.userId === userId);
-}
-
-const LS_USERS = "ch-users";
-const LS_WS = "ch-workspaces";
-const LS_MEMBERS = "ch-workspace-members";
-const LS_DATA = "ch-workspace-data";
-
-const initialWorkspaceData: Record<number, WorkspaceDataSlice> = {
-  1: { clients: seedClients, tickets: seedTickets, nps: seedNps, implantationCards: seedImplantationCards },
-};
-
-function loadWorkspaceData(): Record<number, WorkspaceDataSlice> {
-  const stored = loadJson<Record<number, WorkspaceDataSlice>>(LS_DATA, initialWorkspaceData);
-  return Object.fromEntries(
-    Object.entries(stored).map(([workspaceId, rawSlice]) => {
-      const slice = { ...emptyWorkspaceSlice(), ...(rawSlice ?? {}) };
-      return [
-        Number(workspaceId),
-        {
-          ...slice,
-          clients: (slice.clients ?? []).map((client) => normalizeClient(client)),
-          tickets: slice.tickets ?? [],
-          nps: slice.nps ?? [],
-          implantationCards: slice.implantationCards ?? [],
-        },
-      ];
-    })
+  return members.some(
+    (m) =>
+      m.workspaceId === workspaceId &&
+      m.userId === userId &&
+      (m.status === "active" || m.status === "pending")
   );
 }
 
 interface DataContextType {
-  /** Utilizadores visíveis (sem credenciais) */
-  userDirectory: Array<{ id: number; nome: string; email: string }>;
+  authReady: boolean;
+  /** Sessão temporária de recovery — não é login normal. */
+  isPasswordRecovery: boolean;
+  recoverySessionReady: boolean;
+  userDirectory: Array<{ id: string; nome: string; email: string }>;
   workspaces: Workspace[];
   workspaceMembers: WorkspaceMember[];
-  currentWorkspaceId: number | null;
+  currentWorkspaceId: string | null;
   currentUser: User | null;
+  currentPermissions: ReadonlySet<Permission>;
+  /** Login normal concluído (não inclui sessão de PASSWORD_RECOVERY). */
   isAuthenticated: boolean;
   userName: string;
-  login: (email: string, password: string) => Promise<"ok" | "bad" | "no-workspace" | "rate-limited">;
-  logout: () => void;
+  login: (email: string, password: string) => Promise<"ok" | "bad" | "no-workspace" | "rate-limited" | "choose-workspace">;
+  logout: () => Promise<void>;
   register: (nome: string, email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
-  createWorkspace: (name: string, license: LicenseType) => void;
-  /** Atualiza o nome da empresa / espaço atual (detentor ou admin) */
-  updateWorkspaceName: (name: string) => void;
-  /** Seleciona workspace apenas se o utilizador for membro */
-  selectWorkspace: (workspaceId: number) => boolean;
+  requestPasswordReset: (email: string) => Promise<{ ok: boolean; message: string }>;
+  updatePassword: (password: string) => Promise<{ ok: boolean; error?: string }>;
+  clearPasswordRecovery: () => void;
+  createWorkspace: (name: string, license: LicenseType) => Promise<{ ok: boolean; error?: string }>;
+  updateWorkspaceName: (name: string) => Promise<void>;
+  selectWorkspace: (workspaceId: string) => boolean;
   inviteWorkspaceMember: (
     nome: string,
     email: string,
-    password: string,
-    role: "admin" | "gestor"
+    rolePreset: RolePreset,
+    permissions?: Permission[]
   ) => Promise<{ ok: boolean; error?: string }>;
-  removeWorkspaceMember: (userId: number) => boolean;
-  setWorkspaceMemberRole: (userId: number, role: "admin" | "gestor") => boolean;
+  removeWorkspaceMember: (memberId: string) => Promise<boolean>;
+  updateWorkspaceMemberAccess: (
+    memberId: string,
+    rolePreset: RolePreset,
+    permissions: Permission[]
+  ) => Promise<boolean>;
+  can: (permission: Permission) => boolean;
   clients: Client[];
   setClients: Dispatch<SetStateAction<Client[]>>;
   updateClientTemperature: (
@@ -151,111 +130,181 @@ interface DataContextType {
   setNps: Dispatch<SetStateAction<NpsResponse[]>>;
   implantationCards: ImplantationCard[];
   setImplantationCards: Dispatch<SetStateAction<ImplantationCard[]>>;
-  /** Papel no workspace atual */
-  currentWorkspaceRole: WorkspaceRole | null;
-  /** Pode criar/editar/apagar dados (owner ou admin) */
   canMutateWorkspace: boolean;
+  reloadWorkspaceData: () => Promise<void>;
 }
 
 const DataContext = createContext<DataContextType | null>(null);
 
 export const DataProvider = ({ children }: { children: ReactNode }) => {
-  const [users, setUsers] = useState<User[]>(() => loadJson(LS_USERS, seedUsers));
-  const [workspaces, setWorkspaces] = useState<Workspace[]>(() => loadJson(LS_WS, seedWorkspaces));
-  const [workspaceMembers, setWorkspaceMembers] = useState<WorkspaceMember[]>(() =>
-    normalizeWorkspaceMembers(loadJson(LS_MEMBERS, seedWorkspaceMembers))
-  );
-  const [workspaceData, setWorkspaceData] = useState<Record<number, WorkspaceDataSlice>>(() =>
-    loadWorkspaceData()
-  );
+  const [authReady, setAuthReady] = useState(false);
+  const [session, setSession] = useState<Session | null>(null);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [currentWorkspaceId, setCurrentWorkspaceId] = useState<number | null>(null);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
+  const [recoverySessionReady, setRecoverySessionReady] = useState(false);
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [workspaceMembers, setWorkspaceMembers] = useState<WorkspaceMember[]>([]);
+  const [userDirectory, setUserDirectory] = useState<Array<{ id: string; nome: string; email: string }>>([]);
+  const [currentWorkspaceId, setCurrentWorkspaceId] = useState<string | null>(() => readStoredWorkspaceId());
+  const [workspaceData, setWorkspaceData] = useState<Record<string, WorkspaceDataSlice>>({});
+  const [dataLoading, setDataLoading] = useState(false);
 
-  useEffect(() => {
-    localStorage.setItem(LS_USERS, JSON.stringify(users.map(userForStorage)));
-  }, [users]);
-  useEffect(() => {
-    localStorage.setItem(LS_WS, JSON.stringify(workspaces));
-  }, [workspaces]);
-  useEffect(() => {
-    localStorage.setItem(LS_MEMBERS, JSON.stringify(workspaceMembers));
-  }, [workspaceMembers]);
-  useEffect(() => {
-    localStorage.setItem(LS_DATA, JSON.stringify(workspaceData));
-  }, [workspaceData]);
+  const persistTimer = useRef<number | null>(null);
+  const skipPersist = useRef(true);
+  const passwordRecoveryRef = useRef(false);
 
-  const sessionBootstrapped = useRef(false);
-  const passwordsMigrated = useRef(false);
+  const refreshMemberships = useCallback(async (userId: string) => {
+    await activatePendingMemberships(userId);
+    const bundle = await fetchMembershipBundle(userId);
+    setWorkspaces(bundle.workspaces);
+    setWorkspaceMembers(bundle.workspaceMembers);
 
-  /** Migra senhas em texto puro para hash PBKDF2 (uma vez). */
-  useEffect(() => {
-    if (passwordsMigrated.current) return;
-    let cancelled = false;
-    (async () => {
-      const pending = users.filter((u) => u.senha && !u.senhaHash);
-      if (!pending.length) {
-        passwordsMigrated.current = true;
-        return;
-      }
-      const next = await Promise.all(
-        users.map(async (u) =>
-          u.senha && !u.senhaHash ? (await withHashedPassword(u, u.senha)) as User : userForStorage(u)
-        )
-      );
-      if (!cancelled) {
-        setUsers(next);
-        passwordsMigrated.current = true;
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- migração única na montagem
+    const memberUserIds = [...new Set(bundle.workspaceMembers.map((member) => member.userId))];
+    const profiles = await fetchWorkspaceProfiles(memberUserIds);
+    setUserDirectory(profiles);
+
+    return bundle;
   }, []);
 
+  const applySessionUser = useCallback((nextSession: Session) => {
+    const authUser = nextSession.user;
+    setCurrentUser({
+      id: authUser.id,
+      nome: String(authUser.user_metadata?.full_name ?? authUser.email?.split("@")[0] ?? "Utilizador"),
+      email: authUser.email ?? "",
+    });
+  }, []);
+
+  const bootstrapUser = useCallback(
+    async (nextSession: Session | null, event?: AuthChangeEvent) => {
+      if (event === "PASSWORD_RECOVERY") {
+        passwordRecoveryRef.current = true;
+        setIsPasswordRecovery(true);
+        setRecoverySessionReady(Boolean(nextSession));
+        setSession(nextSession);
+        if (nextSession) applySessionUser(nextSession);
+        setAuthReady(true);
+        return;
+      }
+
+      setSession(nextSession);
+
+      if (!nextSession?.user) {
+        passwordRecoveryRef.current = false;
+        setIsPasswordRecovery(false);
+        setRecoverySessionReady(false);
+        setCurrentUser(null);
+        setWorkspaces([]);
+        setWorkspaceMembers([]);
+        setUserDirectory([]);
+        setWorkspaceData({});
+        setCurrentWorkspaceId(null);
+        storeWorkspaceId(null);
+        setAuthReady(true);
+        return;
+      }
+
+      // Durante recovery, não tratar como login normal / não carregar app.
+      if (passwordRecoveryRef.current) {
+        applySessionUser(nextSession);
+        setIsPasswordRecovery(true);
+        setRecoverySessionReady(true);
+        setAuthReady(true);
+        return;
+      }
+
+      const authUser = nextSession.user;
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("id, full_name, email")
+        .eq("id", authUser.id)
+        .maybeSingle();
+
+      if (profileError) throw profileError;
+
+      const user = profile
+        ? profileToUser(profile)
+        : {
+            id: authUser.id,
+            nome: String(authUser.user_metadata?.full_name ?? authUser.email?.split("@")[0] ?? "Utilizador"),
+            email: authUser.email ?? "",
+          };
+
+      setCurrentUser(user);
+
+      const bundle = await refreshMemberships(authUser.id);
+      const activeWorkspaces = workspacesForUser(bundle.workspaces, bundle.workspaceMembers, authUser.id);
+      const storedId = readStoredWorkspaceId();
+      const preferred =
+        storedId && activeWorkspaces.some((workspace) => workspace.id === storedId)
+          ? storedId
+          : activeWorkspaces[0]?.id ?? null;
+
+      setCurrentWorkspaceId(preferred);
+      storeWorkspaceId(preferred);
+      setAuthReady(true);
+    },
+    [refreshMemberships, applySessionUser]
+  );
+
   useEffect(() => {
-    if (sessionBootstrapped.current) return;
     let cancelled = false;
+
     (async () => {
-      const token = sessionStorage.getItem("ch-session");
-      const legacyAuth = sessionStorage.getItem("ch-auth");
-      let userId: number | null = null;
-
-      if (token) {
-        userId = await verifySessionToken(token);
-      } else if (legacyAuth === "1") {
-        userId = parsePositiveInt(sessionStorage.getItem("ch-user-id"));
-      }
-
-      if (userId == null) {
-        if (legacyAuth === "1") clearSession();
-        sessionBootstrapped.current = true;
-        return;
-      }
-
-      const u = users.find((x) => x.id === userId);
-      if (!u) {
-        clearSession();
-        sessionBootstrapped.current = true;
-        return;
-      }
-
+      const { data } = await supabase.auth.getSession();
       if (cancelled) return;
-      setCurrentUser(u);
-
-      const wid = parsePositiveInt(sessionStorage.getItem("ch-workspace-id"));
-      const allowedWid =
-        wid != null && isWorkspaceMember(workspaceMembers, u.id, wid) ? wid : null;
-      if (allowedWid != null) setCurrentWorkspaceId(allowedWid);
-      else sessionStorage.removeItem("ch-workspace-id");
-
-      await persistSession(u.id, allowedWid, u.nome);
-      sessionBootstrapped.current = true;
+      try {
+        await bootstrapUser(data.session);
+      } catch (error) {
+        console.error("Falha ao restaurar sessão:", error);
+        setAuthReady(true);
+      }
     })();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      void bootstrapUser(nextSession, event);
+    });
+
+    return () => {
+      cancelled = true;
+      subscription.unsubscribe();
+    };
+  }, [bootstrapUser]);
+
+  useEffect(() => {
+    if (!currentWorkspaceId || !currentUser || isPasswordRecovery) return;
+
+    let cancelled = false;
+    setDataLoading(true);
+    skipPersist.current = true;
+
+    (async () => {
+      try {
+        const slice = await loadWorkspaceSlice(currentWorkspaceId);
+        if (cancelled) return;
+        setWorkspaceData((prev) => ({ ...prev, [currentWorkspaceId]: slice }));
+      } catch (error) {
+        console.error("Falha ao carregar dados do workspace:", error);
+        if (!cancelled) {
+          setWorkspaceData((prev) => ({
+            ...prev,
+            [currentWorkspaceId]: emptyWorkspaceSlice(),
+          }));
+        }
+      } finally {
+        if (!cancelled) {
+          skipPersist.current = false;
+          setDataLoading(false);
+        }
+      }
+    })();
+
     return () => {
       cancelled = true;
     };
-  }, [users, workspaceMembers]);
+  }, [currentWorkspaceId, currentUser?.id, isPasswordRecovery]);
 
   const slice = useMemo(() => {
     if (currentWorkspaceId == null || currentUser == null) return null;
@@ -263,57 +312,83 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
     return workspaceData[currentWorkspaceId] ?? null;
   }, [workspaceData, currentWorkspaceId, currentUser, workspaceMembers]);
 
+  const currentMember = useMemo(() => {
+    if (!currentUser || currentWorkspaceId == null) return null;
+    return (
+      workspaceMembers.find(
+        (member) => member.workspaceId === currentWorkspaceId && member.userId === currentUser.id
+      ) ?? null
+    );
+  }, [currentUser, currentWorkspaceId, workspaceMembers]);
+
+  const currentPermissions = useMemo(() => {
+    return new Set(currentMember?.permissions ?? []);
+  }, [currentMember]);
+
+  const can = useCallback(
+    (permission: Permission) => hasPermission(currentPermissions, permission),
+    [currentPermissions]
+  );
+
+  const canMutateWorkspace = canMutateClients(currentPermissions);
+
   const clients = useMemo(() => {
     const raw = slice?.clients ?? [];
-    return raw.map((c) => normalizeClient(c as Client));
+    return raw.map((client) => normalizeClient(client as Client));
   }, [slice]);
+
   const tickets = slice?.tickets ?? [];
   const nps = slice?.nps ?? [];
   const implantationCards = slice?.implantationCards ?? [];
 
-  const currentWorkspaceRole = useMemo((): WorkspaceRole | null => {
-    if (!currentUser || currentWorkspaceId == null) return null;
-    const m = workspaceMembers.find(
-      (x) => x.workspaceId === currentWorkspaceId && x.userId === currentUser.id
-    );
-    return m?.role ?? null;
-  }, [currentUser, currentWorkspaceId, workspaceMembers]);
-
-  const canMutateWorkspace = currentWorkspaceRole === "owner" || currentWorkspaceRole === "admin";
+  const schedulePersist = useCallback(
+    (workspaceId: string, nextSlice: WorkspaceDataSlice) => {
+      if (skipPersist.current || dataLoading) return;
+      if (persistTimer.current) window.clearTimeout(persistTimer.current);
+      persistTimer.current = window.setTimeout(() => {
+        void persistWorkspaceSlice(workspaceId, nextSlice).catch((error) => {
+          console.error("Falha ao persistir workspace:", error);
+        });
+      }, 400);
+    },
+    [dataLoading]
+  );
 
   const updateSlice = useCallback(
     (updater: (prev: WorkspaceDataSlice) => WorkspaceDataSlice) => {
       if (currentWorkspaceId == null) return;
-      if (!canMutateWorkspace) return;
       setWorkspaceData((prev) => {
         const raw = prev[currentWorkspaceId];
         const merged = { ...emptyWorkspaceSlice(), ...(raw ?? {}) };
         const cur: WorkspaceDataSlice = {
           ...merged,
           implantationCards: merged.implantationCards ?? [],
-          tickets: (merged.tickets ?? []).map((t) => ({
-            ...t,
-            checklist: t.checklist ?? [],
-            order: typeof t.order === "number" ? t.order : 0,
+          tickets: (merged.tickets ?? []).map((ticket) => ({
+            ...ticket,
+            checklist: ticket.checklist ?? [],
+            order: typeof ticket.order === "number" ? ticket.order : 0,
           })),
         };
+        const nextSlice = updater(cur);
+        schedulePersist(currentWorkspaceId, nextSlice);
         return {
           ...prev,
-          [currentWorkspaceId]: updater(cur),
+          [currentWorkspaceId]: nextSlice,
         };
       });
     },
-    [currentWorkspaceId, canMutateWorkspace]
+    [currentWorkspaceId, schedulePersist]
   );
 
   const setClients: Dispatch<SetStateAction<Client[]>> = useCallback(
     (action) => {
-      updateSlice((s) => ({
-        ...s,
-        clients: typeof action === "function" ? action(s.clients) : action,
+      if (!can("clients.edit") && !can("clients.create") && !can("clients.delete")) return;
+      updateSlice((state) => ({
+        ...state,
+        clients: typeof action === "function" ? action(state.clients) : action,
       }));
     },
-    [updateSlice]
+    [updateSlice, can]
   );
 
   const updateClientTemperature = useCallback(
@@ -322,7 +397,7 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
       temperature: CustomerTemperature,
       note = ""
     ): TemperatureUpdateStatus => {
-      if (!canMutateWorkspace || !currentUser) return "forbidden";
+      if (!can("radar.edit") || !currentUser) return "forbidden";
       if (!Number.isInteger(clientId) || !isCustomerTemperature(temperature)) return "invalid";
       if (!clients.some((client) => client.id === clientId)) return "not-found";
 
@@ -344,7 +419,7 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
       });
       return "ok";
     },
-    [canMutateWorkspace, currentUser, clients, setClients]
+    [can, currentUser, clients, setClients]
   );
 
   const updateClientAddress = useCallback(
@@ -352,7 +427,7 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
       clientId: number,
       location: CustomerLocation
     ): "ok" | "forbidden" | "not-found" | "invalid" => {
-      if (!canMutateWorkspace || !currentUser) return "forbidden";
+      if (!can("clients.edit") || !currentUser) return "forbidden";
       if (!Number.isInteger(clientId)) return "invalid";
       if (!clients.some((client) => client.id === clientId)) return "not-found";
       if (validateCustomerAddress(location.address).length > 0) return "invalid";
@@ -379,159 +454,214 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
       );
       return "ok";
     },
-    [canMutateWorkspace, currentUser, clients, setClients]
+    [can, currentUser, clients, setClients]
   );
 
   const setTickets: Dispatch<SetStateAction<Ticket[]>> = useCallback(
     (action) => {
-      updateSlice((s) => ({
-        ...s,
-        tickets: typeof action === "function" ? action(s.tickets) : action,
+      if (!can("tickets.edit")) return;
+      updateSlice((state) => ({
+        ...state,
+        tickets: typeof action === "function" ? action(state.tickets) : action,
       }));
     },
-    [updateSlice]
+    [updateSlice, can]
   );
 
   const setNps: Dispatch<SetStateAction<NpsResponse[]>> = useCallback(
     (action) => {
-      updateSlice((s) => ({
-        ...s,
-        nps: typeof action === "function" ? action(s.nps) : action,
+      if (!can("nps.edit")) return;
+      updateSlice((state) => ({
+        ...state,
+        nps: typeof action === "function" ? action(state.nps) : action,
       }));
     },
-    [updateSlice]
+    [updateSlice, can]
   );
 
   const setImplantationCards: Dispatch<SetStateAction<ImplantationCard[]>> = useCallback(
     (action) => {
-      updateSlice((s) => ({
-        ...s,
-        implantationCards: typeof action === "function" ? action(s.implantationCards) : action,
+      if (!can("implantation.edit")) return;
+      updateSlice((state) => ({
+        ...state,
+        implantationCards: typeof action === "function" ? action(state.implantationCards) : action,
       }));
     },
-    [updateSlice]
+    [updateSlice, can]
   );
 
   const login = useCallback(
-    async (email: string, password: string): Promise<"ok" | "bad" | "no-workspace" | "rate-limited"> => {
-      if (!checkLoginRateLimit()) return "rate-limited";
-
+    async (
+      email: string,
+      password: string
+    ): Promise<"ok" | "bad" | "no-workspace" | "rate-limited" | "choose-workspace"> => {
       const em = email.trim().toLowerCase();
-      const u = users.find((x) => x.email.toLowerCase() === em);
-      if (!u || !(await verifyUserPassword(u, password))) {
-        recordLoginFailure();
+      const { data, error } = await supabase.auth.signInWithPassword({ email: em, password });
+
+      if (error) {
+        if (error.message.toLowerCase().includes("rate")) return "rate-limited";
         return "bad";
       }
 
-      resetLoginAttempts();
+      if (!data.user) return "bad";
 
-      let sessionUser: User = u;
-      if (u.senha && !u.senhaHash) {
-        const hashed = (await withHashedPassword(u, password)) as User;
-        setUsers((prev) => prev.map((x) => (x.id === u.id ? hashed : x)));
-        sessionUser = hashed;
+      const bundle = await refreshMemberships(data.user.id);
+      const activeWorkspaces = workspacesForUser(bundle.workspaces, bundle.workspaceMembers, data.user.id);
+      if (activeWorkspaces.length === 0) return "no-workspace";
+
+      const storedId = readStoredWorkspaceId();
+      const preferred =
+        storedId && activeWorkspaces.some((workspace) => workspace.id === storedId)
+          ? storedId
+          : null;
+
+      if (activeWorkspaces.length > 1 && !preferred) {
+        setCurrentWorkspaceId(null);
+        storeWorkspaceId(null);
+        return "choose-workspace";
       }
 
-      setCurrentUser(sessionUser);
-      const ws = workspacesForUser(workspaces, workspaceMembers, sessionUser.id);
-      const wid = ws.length ? ws[0].id : null;
-      setCurrentWorkspaceId(wid);
-      await persistSession(sessionUser.id, wid, sessionUser.nome);
-      return ws.length === 0 ? "no-workspace" : "ok";
+      const workspaceId = preferred ?? activeWorkspaces[0]?.id ?? null;
+      setCurrentWorkspaceId(workspaceId);
+      storeWorkspaceId(workspaceId);
+      return "ok";
     },
-    [users, workspaces, workspaceMembers]
+    [refreshMemberships]
   );
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    await supabase.auth.signOut();
+    setSession(null);
     setCurrentUser(null);
     setCurrentWorkspaceId(null);
-    clearSession();
+    storeWorkspaceId(null);
   }, []);
 
-  const register = useCallback(
-    async (nome: string, email: string, password: string): Promise<{ ok: boolean; error?: string }> => {
-      const name = sanitizeText(nome, 120);
-      const em = email.trim().toLowerCase();
-      if (name.length < 2) return { ok: false, error: "Indique um nome válido." };
-      if (!isValidEmail(em)) return { ok: false, error: "Indique um e-mail válido." };
-      if (users.some((x) => x.email.toLowerCase() === em)) {
-        return { ok: false, error: "Este e-mail já está cadastrado." };
-      }
-      if (password.length < 8) return { ok: false, error: "A senha deve ter pelo menos 8 caracteres." };
+  const register = useCallback(async (nome: string, email: string, password: string) => {
+    const name = sanitizeText(nome, 120);
+    const em = email.trim().toLowerCase();
+    if (name.length < 2) return { ok: false, error: "Indique um nome válido." };
+    if (!isValidEmail(em)) return { ok: false, error: "Indique um e-mail válido." };
+    if (password.length < 8) return { ok: false, error: "A senha deve ter pelo menos 8 caracteres." };
 
-      const id = nextId(users);
-      const hashed = (await withHashedPassword({ id, nome: name, email: em } as User, password)) as User;
-      setUsers((prev) => [...prev, hashed]);
-      setCurrentUser(hashed);
-      setCurrentWorkspaceId(null);
-      await persistSession(hashed.id, null, hashed.nome);
-      return { ok: true };
-    },
-    [users]
-  );
+    const { error } = await supabase.auth.signUp({
+      email: em,
+      password,
+      options: {
+        data: { full_name: name },
+        emailRedirectTo: `${appBaseUrl()}/login`,
+      },
+    });
 
-  const createWorkspace = useCallback(
-    (name: string, license: LicenseType) => {
-      if (!currentUser) return;
-      const today = new Date().toISOString().slice(0, 10);
-      setWorkspaces((prev) => {
-        const wsId = nextId(prev);
-        const ws: Workspace = {
-          id: wsId,
-          name: name.trim(),
-          ownerId: currentUser.id,
-          license,
-          createdAt: today,
-        };
-        setWorkspaceMembers((pm) => [...pm, { workspaceId: wsId, userId: currentUser.id, role: "owner" }]);
-        setWorkspaceData((wd) => ({ ...wd, [wsId]: emptyWorkspaceSlice() }));
-        setCurrentWorkspaceId(wsId);
-        void persistSession(currentUser.id, wsId, currentUser.nome);
-        return [...prev, ws];
-      });
-    },
-    [currentUser]
-  );
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  }, []);
+
+  const requestPasswordReset = useCallback(async (email: string) => {
+    const em = email.trim().toLowerCase();
+    if (!isValidEmail(em)) {
+      return {
+        ok: true,
+        message: GENERIC_RESET_MESSAGE,
+      };
+    }
+
+    const { error } = await supabase.auth.resetPasswordForEmail(em, {
+      redirectTo: passwordResetRedirectTo(),
+    });
+
+    // Não revelar se o e-mail existe; erros de rate limit ainda devem ser genéricos na UI.
+    if (error && !/rate|limit/i.test(error.message)) {
+      // Aceite do Supabase: continua mensagem genérica para não vazar existência de conta.
+    }
+
+    return {
+      ok: true,
+      message: GENERIC_RESET_MESSAGE,
+    };
+  }, []);
+
+  const clearPasswordRecovery = useCallback(() => {
+    passwordRecoveryRef.current = false;
+    setIsPasswordRecovery(false);
+    setRecoverySessionReady(false);
+  }, []);
+
+  const updatePassword = useCallback(async (password: string) => {
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      return { ok: false, error: `A senha deve ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres.` };
+    }
+
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) return { ok: false, error: error.message };
+
+    clearPasswordRecovery();
+    await supabase.auth.signOut();
+    return { ok: true };
+  }, [clearPasswordRecovery]);
+
+  const createWorkspace = useCallback(async (name: string, license: LicenseType) => {
+    if (!session?.user) return { ok: false, error: "Sessão inválida." };
+
+    const { data, error } = await supabase.rpc("create_workspace_with_owner", {
+      workspace_name: name.trim(),
+      workspace_license: license,
+    });
+
+    if (error) return { ok: false, error: error.message };
+
+    const workspaceId = data as string;
+    await refreshMemberships(session.user.id);
+    setCurrentWorkspaceId(workspaceId);
+    storeWorkspaceId(workspaceId);
+    return { ok: true };
+  }, [session?.user, refreshMemberships]);
 
   const updateWorkspaceName = useCallback(
-    (name: string) => {
-      if (currentWorkspaceId == null) return;
-      if (!canMutateWorkspace) return;
-      const t = name.trim();
-      if (t.length < 2) return;
+    async (name: string) => {
+      if (currentWorkspaceId == null || !can("workspace.manage")) return;
+      const trimmed = name.trim();
+      if (trimmed.length < 2) return;
+
+      const { error } = await supabase
+        .from("workspaces")
+        .update({ name: trimmed })
+        .eq("id", currentWorkspaceId);
+
+      if (error) {
+        console.error(error);
+        return;
+      }
+
       setWorkspaces((prev) =>
-        prev.map((w) => (w.id === currentWorkspaceId ? { ...w, name: t } : w))
+        prev.map((workspace) =>
+          workspace.id === currentWorkspaceId ? { ...workspace, name: trimmed } : workspace
+        )
       );
     },
-    [currentWorkspaceId, canMutateWorkspace]
+    [currentWorkspaceId, can]
   );
 
   const selectWorkspace = useCallback(
-    (workspaceId: number): boolean => {
+    (workspaceId: string): boolean => {
       if (!currentUser) return false;
       if (!isWorkspaceMember(workspaceMembers, currentUser.id, workspaceId)) return false;
       setCurrentWorkspaceId(workspaceId);
-      void persistSession(currentUser.id, workspaceId, currentUser.nome);
+      storeWorkspaceId(workspaceId);
       return true;
     },
     [currentUser, workspaceMembers]
   );
 
-  const canManageUsersForCurrentWorkspace = useMemo(() => {
-    if (!currentUser || currentWorkspaceId == null) return false;
-    const ws = workspaces.find((w) => w.id === currentWorkspaceId);
-    return ws?.ownerId === currentUser.id;
-  }, [currentUser, currentWorkspaceId, workspaces]);
-
   const inviteWorkspaceMember = useCallback(
     async (
       nome: string,
       email: string,
-      password: string,
-      role: "admin" | "gestor"
+      rolePreset: RolePreset,
+      permissions?: Permission[]
     ): Promise<{ ok: boolean; error?: string }> => {
-      if (!canManageUsersForCurrentWorkspace || currentWorkspaceId == null) {
-        return { ok: false, error: "Sem permissão para gerir utilizadores." };
+      if (!currentWorkspaceId || !can("users.create") || !session?.user) {
+        return { ok: false, error: "Sem permissão para convidar utilizadores." };
       }
 
       const name = sanitizeText(nome, 120);
@@ -539,89 +669,144 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
       if (!name) return { ok: false, error: "Indique o nome." };
       if (!isValidEmail(em)) return { ok: false, error: "Indique um e-mail válido." };
 
-      const existing = users.find((u) => u.email.toLowerCase() === em);
-      if (existing) {
-        if (workspaceMembers.some((m) => m.workspaceId === currentWorkspaceId && m.userId === existing.id)) {
+      const resolvedPermissions = permissions ?? permissionsFromPreset(rolePreset);
+
+      const { data, error } = await supabase.functions.invoke("invite-member", {
+        body: {
+          workspaceId: currentWorkspaceId,
+          email: em,
+          fullName: name,
+          rolePreset,
+          permissions: resolvedPermissions,
+        },
+      });
+
+      if (error) {
+        const existingProfile = await supabase
+          .from("profiles")
+          .select("id")
+          .eq("email", em)
+          .maybeSingle();
+
+        if (existingProfile.error || !existingProfile.data) {
+          return {
+            ok: false,
+            error:
+              "Não foi possível enviar o convite. Confirme se a Edge Function invite-member está publicada.",
+          };
+        }
+
+        if (
+          workspaceMembers.some(
+            (member) =>
+              member.workspaceId === currentWorkspaceId && member.userId === existingProfile.data!.id
+          )
+        ) {
           return { ok: false, error: "Este utilizador já pertence a este espaço." };
         }
-        setWorkspaceMembers((prev) => [...prev, { workspaceId: currentWorkspaceId, userId: existing.id, role }]);
-        return { ok: true };
+
+        await upsertWorkspaceMember({
+          workspaceId: currentWorkspaceId,
+          userId: existingProfile.data.id,
+          rolePreset,
+          status: "pending",
+          permissions: resolvedPermissions,
+          invitedBy: session.user.id,
+        });
+      } else if (data && typeof data === "object" && "error" in data && data.error) {
+        return { ok: false, error: String(data.error) };
       }
 
-      if (password.length < 8) {
-        return { ok: false, error: "Para um novo utilizador, a senha deve ter pelo menos 8 caracteres." };
-      }
-
-      const id = nextId(users);
-      const hashed = (await withHashedPassword({ id, nome: name, email: em } as User, password)) as User;
-      setUsers((prev) => [...prev, hashed]);
-      setWorkspaceMembers((prev) => [...prev, { workspaceId: currentWorkspaceId, userId: id, role }]);
+      await refreshMemberships(session.user.id);
+      const memberIds = workspaceMembers.map((member) => member.userId);
+      const profiles = await fetchWorkspaceProfiles(memberIds);
+      setUserDirectory(profiles);
       return { ok: true };
     },
-    [canManageUsersForCurrentWorkspace, currentWorkspaceId, users, workspaceMembers]
+    [currentWorkspaceId, can, session?.user, workspaceMembers, refreshMemberships]
   );
 
   const removeWorkspaceMember = useCallback(
-    (userId: number): boolean => {
-      if (!canManageUsersForCurrentWorkspace || currentWorkspaceId == null) return false;
-      const ws = workspaces.find((w) => w.id === currentWorkspaceId);
-      if (!ws || userId === ws.ownerId) return false;
+    async (memberId: string): Promise<boolean> => {
+      if (!currentWorkspaceId || !can("users.remove") || !session?.user) return false;
+
       const member = workspaceMembers.find(
-        (m) => m.workspaceId === currentWorkspaceId && m.userId === userId
+        (entry) => entry.id === memberId && entry.workspaceId === currentWorkspaceId
       );
-      if (!member || member.role === "owner") return false;
-      setWorkspaceMembers((prev) =>
-        prev.filter((x) => !(x.workspaceId === currentWorkspaceId && x.userId === userId))
-      );
+      if (!member || member.rolePreset === "owner") return false;
+
+      const workspace = workspaces.find((entry) => entry.id === currentWorkspaceId);
+      if (workspace && member.userId === workspace.ownerId) return false;
+
+      const { error } = await supabase.from("workspace_members").delete().eq("id", memberId);
+      if (error) return false;
+
+      await refreshMemberships(session.user.id);
       return true;
     },
-    [canManageUsersForCurrentWorkspace, currentWorkspaceId, workspaces, workspaceMembers]
+    [currentWorkspaceId, can, session?.user, workspaceMembers, workspaces, refreshMemberships]
   );
 
-  const setWorkspaceMemberRole = useCallback(
-    (userId: number, role: "admin" | "gestor"): boolean => {
-      if (!canManageUsersForCurrentWorkspace || currentWorkspaceId == null) return false;
-      const ws = workspaces.find((w) => w.id === currentWorkspaceId);
-      if (!ws || userId === ws.ownerId) return false;
+  const updateWorkspaceMemberAccess = useCallback(
+    async (memberId: string, rolePreset: RolePreset, permissions: Permission[]): Promise<boolean> => {
+      if (!currentWorkspaceId || !can("users.edit") || !session?.user) return false;
+
       const member = workspaceMembers.find(
-        (m) => m.workspaceId === currentWorkspaceId && m.userId === userId
+        (entry) => entry.id === memberId && entry.workspaceId === currentWorkspaceId
       );
-      if (!member || member.role === "owner") return false;
-      setWorkspaceMembers((prev) =>
-        prev.map((x) =>
-          x.workspaceId === currentWorkspaceId && x.userId === userId ? { ...x, role } : x
-        )
-      );
+      if (!member || member.rolePreset === "owner") return false;
+
+      const { error } = await supabase
+        .from("workspace_members")
+        .update({ role_preset: rolePreset })
+        .eq("id", memberId);
+
+      if (error) return false;
+
+      await replaceMemberPermissions(memberId, permissions);
+      await refreshMemberships(session.user.id);
       return true;
     },
-    [canManageUsersForCurrentWorkspace, currentWorkspaceId, workspaces, workspaceMembers]
+    [currentWorkspaceId, can, session?.user, workspaceMembers, refreshMemberships]
   );
 
-  const userDirectory = useMemo(
-    () => users.map((u) => stripUserSecrets(u)),
-    [users]
-  );
+  const reloadWorkspaceData = useCallback(async () => {
+    if (!currentWorkspaceId) return;
+    const slice = await loadWorkspaceSlice(currentWorkspaceId);
+    skipPersist.current = true;
+    setWorkspaceData((prev) => ({ ...prev, [currentWorkspaceId]: slice }));
+    skipPersist.current = false;
+  }, [currentWorkspaceId]);
 
-  const isAuthenticated = currentUser !== null;
-  const userName = currentUser?.nome ?? "CS Manager";
+  const isAuthenticated =
+    currentUser !== null && session !== null && !isPasswordRecovery;
+  const userName = currentUser?.nome ?? "Utilizador";
 
   const value: DataContextType = {
+    authReady,
+    isPasswordRecovery,
+    recoverySessionReady,
     userDirectory,
     workspaces,
     workspaceMembers,
     currentWorkspaceId,
     currentUser,
+    currentPermissions,
     isAuthenticated,
     userName,
     login,
     logout,
     register,
+    requestPasswordReset,
+    updatePassword,
+    clearPasswordRecovery,
     createWorkspace,
     updateWorkspaceName,
     selectWorkspace,
     inviteWorkspaceMember,
     removeWorkspaceMember,
-    setWorkspaceMemberRole,
+    updateWorkspaceMemberAccess,
+    can,
     clients,
     setClients,
     updateClientTemperature,
@@ -632,8 +817,8 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
     setNps,
     implantationCards,
     setImplantationCards,
-    currentWorkspaceRole,
     canMutateWorkspace,
+    reloadWorkspaceData,
   };
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;

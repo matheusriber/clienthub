@@ -6,7 +6,7 @@ import { workspacesForUser, licenseLabel } from "@/data/seedData";
 import { LogoMark } from "@/components/brand/Logo";
 import {
   LayoutDashboard, Users, Star, Target,
-  FolderKanban, Heart, BarChart3, LogOut, Pencil, Check, X, Map
+  FolderKanban, Heart, BarChart3, LogOut, Pencil, Check, X, Map, ChevronsUpDown
 } from "lucide-react";
 
 const navItems = [
@@ -45,7 +45,7 @@ const AppLayout = () => {
     workspaceMembers,
     currentWorkspaceId,
     selectWorkspace,
-    canMutateWorkspace,
+    can,
     updateWorkspaceName,
   } = useData();
   const { isGestor } = useWorkspacePermissions();
@@ -67,6 +67,10 @@ const AppLayout = () => {
 
   useEffect(() => {
     if (!currentUser || myWs.length === 0) return;
+    if (myWs.length > 1 && currentWorkspaceId == null) {
+      navigate("/app/workspaces", { replace: true });
+      return;
+    }
     if (currentWorkspaceId == null) {
       selectWorkspace(myWs[0].id);
       return;
@@ -74,7 +78,7 @@ const AppLayout = () => {
     if (!myWs.some((w) => w.id === currentWorkspaceId)) {
       selectWorkspace(myWs[0].id);
     }
-  }, [myWs, currentWorkspaceId, selectWorkspace, currentUser]);
+  }, [myWs, currentWorkspaceId, selectWorkspace, currentUser, navigate]);
 
   useEffect(() => {
     if (!activeWorkspace) return;
@@ -109,8 +113,33 @@ const AppLayout = () => {
             <span className="text-sm font-semibold tracking-tight">ClientHub</span>
           </div>
           {activeWorkspace && (
-            <div className="mt-4 border-t border-border/50 pt-4">
-              {editingOrgName && canMutateWorkspace ? (
+            <div className="mt-4 border-t border-border/50 pt-4 space-y-3">
+              {myWs.length > 1 && (
+                <div>
+                  <label className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                    Licença ativa
+                  </label>
+                  <div className="relative mt-1">
+                    <select
+                      value={currentWorkspaceId ?? ""}
+                      onChange={(event) => {
+                        selectWorkspace(event.target.value);
+                        navigate("/app", { replace: true });
+                      }}
+                      className="w-full appearance-none rounded-md border border-border bg-secondary/60 py-2 pl-3 pr-8 text-[12px] font-medium text-foreground outline-none focus:border-primary/50"
+                    >
+                      {myWs.map((workspace) => (
+                        <option key={workspace.id} value={workspace.id}>
+                          {workspace.name}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronsUpDown size={14} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                  </div>
+                </div>
+              )}
+
+              {editingOrgName && can("workspace.manage") ? (
                 <div className="flex flex-col gap-2">
                   <label className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Empresa</label>
                   <div className="flex items-center gap-1">
@@ -122,7 +151,7 @@ const AppLayout = () => {
                       autoFocus
                       onKeyDown={(e) => {
                         if (e.key === "Enter") {
-                          updateWorkspaceName(orgNameDraft);
+                          void updateWorkspaceName(orgNameDraft);
                           setEditingOrgName(false);
                         }
                         if (e.key === "Escape") {
@@ -135,7 +164,7 @@ const AppLayout = () => {
                       type="button"
                       className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-primary hover:bg-secondary"
                       onClick={() => {
-                        updateWorkspaceName(orgNameDraft);
+                        void updateWorkspaceName(orgNameDraft);
                         setEditingOrgName(false);
                       }}
                       aria-label="Guardar nome"
@@ -160,7 +189,7 @@ const AppLayout = () => {
                   <div className="min-w-0 flex-1 truncate text-[13px] font-semibold text-foreground" title={activeWorkspace.name}>
                     {activeWorkspace.name}
                   </div>
-                  {canMutateWorkspace && (
+                  {can("workspace.manage") && (
                     <button
                       type="button"
                       className="mt-0.5 shrink-0 rounded p-0.5 text-muted-foreground hover:bg-secondary hover:text-foreground"
@@ -234,7 +263,7 @@ const AppLayout = () => {
           <button
             type="button"
             onClick={() => {
-              logout();
+              void logout();
               navigate("/login");
             }}
             className="flex items-center gap-2 text-[12px] text-muted-foreground transition-colors hover:text-foreground"

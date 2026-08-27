@@ -9,9 +9,18 @@ const Login = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<"bad" | "rate-limited" | false>(false);
-  const { login, isAuthenticated } = useData();
+  const { login, isAuthenticated, isPasswordRecovery, authReady } = useData();
   const navigate = useNavigate();
 
+  if (!authReady) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-sm text-muted-foreground">
+        Restaurando sessão…
+      </div>
+    );
+  }
+
+  if (isPasswordRecovery) return <Navigate to="/redefinir-senha" replace />;
   if (isAuthenticated) return <Navigate to="/app" replace />;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -24,6 +33,10 @@ const Login = () => {
     }
     if (result === "no-workspace") {
       navigate("/app/workspace/novo", { replace: true });
+      return;
+    }
+    if (result === "choose-workspace") {
+      navigate("/app/workspaces", { replace: true });
       return;
     }
     navigate("/app", { replace: true });
@@ -154,6 +167,12 @@ const Login = () => {
             </motion.div>
           )}
         </form>
+
+        <p className="text-center mt-4 text-sm text-muted-foreground">
+          <Link to="/recuperar-senha" className="underline underline-offset-2 hover:text-foreground">
+            Esqueci minha senha
+          </Link>
+        </p>
 
         <p className="text-center mt-6 text-sm text-muted-foreground">
           Não tem conta?{" "}

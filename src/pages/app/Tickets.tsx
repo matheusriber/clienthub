@@ -224,8 +224,8 @@ function KanbanColumn({
 type TicketsProps = { embedded?: boolean };
 
 const Tickets = ({ embedded = false }: TicketsProps) => {
-  const { tickets, setTickets, canMutateWorkspace } = useData();
-  const readOnly = !canMutateWorkspace;
+  const { tickets, setTickets, can } = useData();
+  const readOnly = !can("tickets.edit");
   const [dropOver, setDropOver] = useState<StatusKey | null>(null);
   const [sheetId, setSheetId] = useState<number | null>(null);
 

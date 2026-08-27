@@ -34,7 +34,7 @@ export interface CustomerTemperatureHistoryEntry {
   previousTemperature: CustomerTemperature | null;
   temperature: CustomerTemperature;
   note: string;
-  changedById: number | null;
+  changedById: string | null;
   changedByName: string;
   createdAt: string;
 }
@@ -525,31 +525,33 @@ export function fmtDate(d: string) {
 
 export type LicenseType = "trial" | "pro" | "enterprise";
 
+import type { MemberStatus, Permission, RolePreset } from "@/domain/permissions";
+
 export interface User {
-  id: number;
+  id: string;
   nome: string;
   email: string;
-  /** Legado — migrado para hash no primeiro login/carregamento */
-  senha?: string;
-  senhaHash?: string;
-  senhaSalt?: string;
 }
 
 export interface Workspace {
-  id: number;
+  id: string;
   name: string;
-  ownerId: number;
+  slug?: string;
+  ownerId: string;
   license: LicenseType;
   createdAt: string;
 }
 
-/** owner = detentor da licença; admin = acesso total; gestor = só visualização (sem editar/excluir) */
+/** Compatibilidade legada com telas antigas */
 export type WorkspaceRole = "owner" | "admin" | "gestor";
 
 export interface WorkspaceMember {
-  workspaceId: number;
-  userId: number;
-  role: WorkspaceRole;
+  id: string;
+  workspaceId: string;
+  userId: string;
+  rolePreset: RolePreset;
+  status: MemberStatus;
+  permissions: Permission[];
 }
 
 export type ImplantationChecklistItem = KanbanTopic;
@@ -614,19 +616,11 @@ export const seedImplantationCards: ImplantationCard[] = [
   },
 ];
 
-export const seedUsers: User[] = [
-  { id: 1, nome: "Administrador Demo", email: "admin@clienthub.demo", senha: "ClientHub2026!" },
-  { id: 2, nome: "Utilizador Gestor", email: "gestor@clienthub.demo", senha: "ClientHub2026!" },
-];
+export const seedUsers: User[] = [];
 
-export const seedWorkspaces: Workspace[] = [
-  { id: 1, name: "ClientHub Demo", ownerId: 1, license: "pro", createdAt: "2024-01-15" },
-];
+export const seedWorkspaces: Workspace[] = [];
 
-export const seedWorkspaceMembers: WorkspaceMember[] = [
-  { workspaceId: 1, userId: 1, role: "owner" },
-  { workspaceId: 1, userId: 2, role: "gestor" },
-];
+export const seedWorkspaceMembers: WorkspaceMember[] = [];
 
 export function emptyWorkspaceSlice(): WorkspaceDataSlice {
   return { clients: [], tickets: [], nps: [], implantationCards: [] };
@@ -644,8 +638,18 @@ export function nextId<T extends { id: number }>(arr: T[]): number {
 export function workspacesForUser(
   workspaces: Workspace[],
   members: WorkspaceMember[],
-  userId: number
+  userId: string
 ): Workspace[] {
-  const ids = new Set(members.filter((m) => m.userId === userId).map((m) => m.workspaceId));
+  const ids = new Set(
+    members
+      .filter((m) => m.userId === userId && m.status === "active")
+      .map((m) => m.workspaceId)
+  );
   return workspaces.filter((w) => ids.has(w.id));
+}
+
+export function memberRoleLegacy(member: WorkspaceMember): WorkspaceRole {
+  if (member.rolePreset === "owner") return "owner";
+  if (member.rolePreset === "admin") return "admin";
+  return "gestor";
 }

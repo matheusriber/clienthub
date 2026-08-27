@@ -112,10 +112,12 @@ const Radar = () => {
   const {
     clients,
     setClients,
-    canMutateWorkspace,
+    can,
     updateClientTemperature,
     updateClientAddress,
   } = useData();
+  const canEditContact = can("clients.edit");
+  const canEditRadar = can("radar.edit");
   const [searchParams, setSearchParams] = useSearchParams();
   const [filter, setFilter] = useState<string>("all");
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -240,7 +242,7 @@ const Radar = () => {
   }, [selected, draftLocation, updateClientAddress]);
 
   const saveContact = useCallback(() => {
-    if (!selected || !canMutateWorkspace) return;
+    if (!selected || !canEditContact) return;
     const stars = Math.min(10, Math.max(1, Math.round(draftStars)));
     const data = draftContato.trim() || selected.contato;
     const resumo = draftResumo.trim();
@@ -274,7 +276,7 @@ const Radar = () => {
       })
     );
     closeDetails();
-  }, [selected, canMutateWorkspace, draftContato, draftResumo, draftStars, setClients, closeDetails]);
+  }, [selected, canEditContact, draftContato, draftResumo, draftStars, setClients, closeDetails]);
 
   const filtered =
     filter === "all" ? clients : clients.filter((c) => statusFromContactStars(c.avaliacaoRelacao) === filter);
@@ -393,7 +395,7 @@ const Radar = () => {
                     <TemperatureBadge temperature={selected.temperatura} />
                   </div>
 
-                  {canMutateWorkspace ? (
+                  {canEditRadar ? (
                     <div className="space-y-3">
                       <div>
                         <Label htmlFor="radar-temperatura">Temperatura</Label>
@@ -481,9 +483,9 @@ const Radar = () => {
                   <AddressForm
                     value={draftLocation}
                     onChange={setDraftLocation}
-                    disabled={!canMutateWorkspace}
+                    disabled={!canEditContact}
                   />
-                  {canMutateWorkspace && (
+                  {canEditContact && (
                     <div className="mt-3 border-t border-border/60 pt-3">
                       {locationError && (
                         <p className="mb-2 text-xs text-destructive" role="alert">{locationError}</p>
@@ -529,14 +531,14 @@ const Radar = () => {
 
                 <div className="border-t border-border pt-4">
                   <div className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    {canMutateWorkspace ? "Registar contacto (estrelas visíveis aqui)" : "Último registo (só leitura)"}
+                    {canEditContact ? "Registar contacto (estrelas visíveis aqui)" : "Último registo (só leitura)"}
                   </div>
                   <div className="mb-3">
                     <div className="mb-2 text-[11px] font-medium text-muted-foreground">Avaliação (1 a 10)</div>
                     <StarsRow
-                      value={canMutateWorkspace ? draftStars : selected.avaliacaoRelacao}
-                      readOnly={!canMutateWorkspace}
-                      onPick={canMutateWorkspace ? setDraftStars : undefined}
+                      value={canEditContact ? draftStars : selected.avaliacaoRelacao}
+                      readOnly={!canEditContact}
+                      onPick={canEditContact ? setDraftStars : undefined}
                     />
                   </div>
                 </div>
@@ -547,8 +549,8 @@ const Radar = () => {
                     id="radar-contato"
                     type="date"
                     className="mt-1.5 bg-secondary/40"
-                    value={canMutateWorkspace ? draftContato : selected.contato}
-                    readOnly={!canMutateWorkspace}
+                    value={canEditContact ? draftContato : selected.contato}
+                    readOnly={!canEditContact}
                     onChange={(e) => setDraftContato(e.target.value)}
                   />
                 </div>
@@ -560,16 +562,16 @@ const Radar = () => {
                     rows={5}
                     className="mt-1.5 resize-y bg-secondary/40"
                     placeholder="Ex.: reunião com o síndico, temas tratados, próximos passos…"
-                    value={canMutateWorkspace ? draftResumo : selected.resumoUltimoContato}
-                    readOnly={!canMutateWorkspace}
+                    value={canEditContact ? draftResumo : selected.resumoUltimoContato}
+                    readOnly={!canEditContact}
                     onChange={(e) => setDraftResumo(e.target.value)}
                   />
-                  {!selected.resumoUltimoContato.trim() && !canMutateWorkspace && (
+                  {!selected.resumoUltimoContato.trim() && !canEditContact && (
                     <p className="mt-1 text-xs text-muted-foreground">Sem resumo registado.</p>
                   )}
                 </div>
 
-                {canMutateWorkspace ? (
+                {canEditContact ? (
                   <div className="flex gap-2 border-t border-border pt-4">
                     <Button type="button" className="flex-1" onClick={saveContact}>
                       Guardar

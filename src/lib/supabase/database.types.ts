@@ -1,0 +1,335 @@
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[];
+
+export interface Database {
+  public: {
+    Tables: {
+      profiles: {
+        Row: {
+          id: string;
+          full_name: string;
+          email: string;
+          avatar_url: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id: string;
+          full_name?: string;
+          email: string;
+          avatar_url?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          full_name?: string;
+          email?: string;
+          avatar_url?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      workspaces: {
+        Row: {
+          id: string;
+          name: string;
+          slug: string;
+          owner_id: string;
+          license: "trial" | "pro" | "enterprise";
+          status: "active" | "archived";
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          name: string;
+          slug: string;
+          owner_id: string;
+          license?: "trial" | "pro" | "enterprise";
+          status?: "active" | "archived";
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          name?: string;
+          slug?: string;
+          owner_id?: string;
+          license?: "trial" | "pro" | "enterprise";
+          status?: "active" | "archived";
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      workspace_members: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          user_id: string;
+          role_preset: string;
+          status: "active" | "pending" | "disabled";
+          invited_by: string | null;
+          invited_at: string | null;
+          joined_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          user_id: string;
+          role_preset?: string;
+          status?: "active" | "pending" | "disabled";
+          invited_by?: string | null;
+          invited_at?: string | null;
+          joined_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          workspace_id?: string;
+          user_id?: string;
+          role_preset?: string;
+          status?: "active" | "pending" | "disabled";
+          invited_by?: string | null;
+          invited_at?: string | null;
+          joined_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      workspace_member_permissions: {
+        Row: {
+          workspace_member_id: string;
+          permission: string;
+        };
+        Insert: {
+          workspace_member_id: string;
+          permission: string;
+        };
+        Update: {
+          workspace_member_id?: string;
+          permission?: string;
+        };
+        Relationships: [];
+      };
+      workspace_clients: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          data: Json;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          data?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          workspace_id?: string;
+          data?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      workspace_tickets: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          data: Json;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          data?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          workspace_id?: string;
+          data?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      workspace_nps: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          data: Json;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          data?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          workspace_id?: string;
+          data?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      workspace_implantation_cards: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          data: Json;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          data?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          workspace_id?: string;
+          data?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      import_jobs: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          created_by: string;
+          file_name: string;
+          source_type: "csv" | "xlsx";
+          status: string;
+          total_rows: number;
+          processed_rows: number;
+          success_rows: number;
+          failed_rows: number;
+          options: Json;
+          error_summary: string | null;
+          started_at: string | null;
+          finished_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          created_by: string;
+          file_name: string;
+          source_type: "csv" | "xlsx";
+          status?: string;
+          total_rows?: number;
+          processed_rows?: number;
+          success_rows?: number;
+          failed_rows?: number;
+          options?: Json;
+          error_summary?: string | null;
+          started_at?: string | null;
+          finished_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          workspace_id?: string;
+          created_by?: string;
+          file_name?: string;
+          source_type?: "csv" | "xlsx";
+          status?: string;
+          total_rows?: number;
+          processed_rows?: number;
+          success_rows?: number;
+          failed_rows?: number;
+          options?: Json;
+          error_summary?: string | null;
+          started_at?: string | null;
+          finished_at?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      audit_log: {
+        Row: {
+          id: string;
+          workspace_id: string | null;
+          actor_user_id: string | null;
+          entity_type: string;
+          entity_id: string;
+          action: string;
+          metadata: Json;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id?: string | null;
+          actor_user_id?: string | null;
+          entity_type: string;
+          entity_id: string;
+          action: string;
+          metadata?: Json;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          workspace_id?: string | null;
+          actor_user_id?: string | null;
+          entity_type?: string;
+          entity_id?: string;
+          action?: string;
+          metadata?: Json;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+    };
+    Views: Record<string, never>;
+    Functions: {
+      create_workspace_with_owner: {
+        Args: {
+          workspace_name: string;
+          workspace_license?: string;
+        };
+        Returns: string;
+      };
+      is_workspace_member: {
+        Args: { target_workspace_id: string };
+        Returns: boolean;
+      };
+      member_has_permission: {
+        Args: { target_workspace_id: string; target_permission: string };
+        Returns: boolean;
+      };
+      is_workspace_owner: {
+        Args: { target_workspace_id: string };
+        Returns: boolean;
+      };
+    };
+    Enums: Record<string, never>;
+    CompositeTypes: Record<string, never>;
+  };
+}

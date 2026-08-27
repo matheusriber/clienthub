@@ -15,6 +15,7 @@ const plans: { value: LicenseType; title: string; desc: string }[] = [
 const CreateWorkspace = () => {
   const [name, setName] = useState("");
   const [license, setLicense] = useState<LicenseType>("trial");
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const { createWorkspace, currentUser } = useData();
   const navigate = useNavigate();
@@ -23,7 +24,7 @@ const CreateWorkspace = () => {
     return <Navigate to="/login" replace />;
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const t = name.trim();
     if (t.length < 2) {
@@ -31,8 +32,14 @@ const CreateWorkspace = () => {
       return;
     }
     setError("");
-    createWorkspace(t, license);
-    queueMicrotask(() => navigate("/app", { replace: true }));
+    setLoading(true);
+    const result = await createWorkspace(t, license);
+    setLoading(false);
+    if (!result.ok) {
+      setError(result.error ?? "Não foi possível criar o espaço.");
+      return;
+    }
+    navigate("/app", { replace: true });
   };
 
   return (
@@ -122,11 +129,12 @@ const CreateWorkspace = () => {
 
           <button
             type="submit"
-            className="w-full py-3.5 rounded-lg text-sm font-semibold bg-foreground text-background hover:bg-foreground/90 transition-all flex items-center justify-center gap-2"
+            disabled={loading}
+            className="w-full py-3.5 rounded-lg text-sm font-semibold bg-foreground text-background hover:bg-foreground/90 transition-all flex items-center justify-center gap-2 disabled:opacity-60"
             style={{ boxShadow: "0 4px 20px hsl(var(--glow-primary) / 0.25)" }}
           >
             <Sparkles className="w-4 h-4" />
-            Criar espaço e entrar
+            {loading ? "Criando…" : "Criar espaço e entrar"}
           </button>
         </form>
       </motion.div>
