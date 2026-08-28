@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate, Link, Navigate } from "react-router-dom";
+import { CREATE_WORKSPACE_PATH, postAuthRoute } from "@/lib/auth/postAuthRouting";
 import { motion } from "framer-motion";
 import { useData } from "@/contexts/DataContext";
 import { LogoMark } from "@/components/brand/Logo";
@@ -11,7 +12,13 @@ const Register = () => {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
-  const { register, isAuthenticated, isPasswordRecovery, authReady } = useData();
+  const {
+    register,
+    isAuthenticated,
+    isPasswordRecovery,
+    authReady,
+    postAuthDestination,
+  } = useData();
   const navigate = useNavigate();
 
   if (!authReady) {
@@ -23,7 +30,10 @@ const Register = () => {
   }
 
   if (isPasswordRecovery) return <Navigate to="/redefinir-senha" replace />;
-  if (isAuthenticated) return <Navigate to="/app" replace />;
+
+  if (isAuthenticated && postAuthDestination !== "pending") {
+    return <Navigate to={postAuthRoute(postAuthDestination)} replace />;
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,7 +48,7 @@ const Register = () => {
     }
     const res = await register(nome, email, password);
     if (res.ok) {
-      navigate("/app/workspace/novo", { replace: true });
+      navigate(CREATE_WORKSPACE_PATH, { replace: true });
     } else {
       setError(res.error ?? "Não foi possível criar a conta.");
     }

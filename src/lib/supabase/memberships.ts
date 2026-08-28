@@ -133,7 +133,10 @@ export async function activatePendingMemberships(userId: string): Promise<void> 
     .eq("user_id", userId)
     .eq("status", "pending");
 
-  if (error) throw error;
+  // Sem memberships pendentes (ou RLS sem linhas) não deve abortar o bootstrap.
+  if (error) {
+    console.warn("activatePendingMemberships:", error.message);
+  }
 }
 
 export async function replaceMemberPermissions(

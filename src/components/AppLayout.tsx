@@ -89,7 +89,7 @@ const AppLayout = () => {
   if (!isAuthenticated || !currentUser) return <Navigate to="/login" replace />;
 
   if (myWs.length === 0) {
-    return <Navigate to="/app/workspace/novo" replace />;
+    return <Navigate to="/criar-workspace" replace />;
   }
 
   if (currentWorkspaceId == null) {

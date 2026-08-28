@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { useNavigate, Navigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { useData } from "@/contexts/DataContext";
 import { licenseLabel, type LicenseType } from "@/data/seedData";
+import { DASHBOARD_PATH } from "@/lib/auth/postAuthRouting";
 import { LogoMark } from "@/components/brand/Logo";
 import { Building2, Sparkles } from "lucide-react";
 
@@ -17,12 +18,9 @@ const CreateWorkspace = () => {
   const [license, setLicense] = useState<LicenseType>("trial");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const { createWorkspace, currentUser } = useData();
+  const { createWorkspace } = useData();
   const navigate = useNavigate();
 
-  if (!currentUser) {
-    return <Navigate to="/login" replace />;
-  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -39,7 +37,7 @@ const CreateWorkspace = () => {
       setError(result.error ?? "Não foi possível criar o espaço.");
       return;
     }
-    navigate("/app", { replace: true });
+    navigate(DASHBOARD_PATH, { replace: true });
   };
 
   return (
@@ -66,21 +64,21 @@ const CreateWorkspace = () => {
       >
         <div className="flex items-center gap-3 mb-6">
           <LogoMark className="h-8 w-8 text-foreground" />
-          <span className="text-lg font-bold text-foreground">Novo espaço</span>
+          <span className="text-lg font-bold text-foreground">Nova licença</span>
         </div>
 
         <div className="mb-8">
           <div className="w-12 h-12 rounded-xl bg-primary/15 flex items-center justify-center mb-4">
             <Building2 className="w-6 h-6 text-primary" />
           </div>
-          <h1 className="text-xl font-bold text-foreground">Criar espaço de trabalho</h1>
+          <h1 className="text-xl font-bold text-foreground">Criar sua primeira licença</h1>
           <p className="text-sm text-muted-foreground mt-2">
-            O nome da sua empresa aparece no topo do painel. Você começa com a base vazia e cadastra clientes na área
-            Clientes.
+            Você ainda não possui um espaço de trabalho. Informe o nome da empresa para começar —
+            você será o Owner com acesso total.
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-6">
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-6">
           <div>
             <label className="block text-[11px] font-semibold text-muted-foreground uppercase tracking-[1px] mb-2">
               Nome da empresa
@@ -123,9 +121,7 @@ const CreateWorkspace = () => {
             </div>
           </div>
 
-          {error && (
-            <p className="text-sm text-destructive text-center">{error}</p>
-          )}
+          {error && <p className="text-sm text-destructive text-center">{error}</p>}
 
           <button
             type="submit"
@@ -134,7 +130,7 @@ const CreateWorkspace = () => {
             style={{ boxShadow: "0 4px 20px hsl(var(--glow-primary) / 0.25)" }}
           >
             <Sparkles className="w-4 h-4" />
-            {loading ? "Criando…" : "Criar espaço e entrar"}
+            {loading ? "Criando…" : "Criar licença e entrar"}
           </button>
         </form>
       </motion.div>

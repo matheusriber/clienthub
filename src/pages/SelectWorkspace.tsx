@@ -1,6 +1,7 @@
 import { Navigate, useNavigate } from "react-router-dom";
 import { Building2, Check } from "lucide-react";
 import { useData } from "@/contexts/DataContext";
+import { DASHBOARD_PATH, CREATE_WORKSPACE_PATH } from "@/lib/auth/postAuthRouting";
 import { licenseLabel } from "@/data/seedData";
 import { LogoMark } from "@/components/brand/Logo";
 
@@ -30,11 +31,11 @@ const SelectWorkspace = () => {
   );
 
   if (myWorkspaces.length === 0) {
-    return <Navigate to="/app/workspace/novo" replace />;
+    return <Navigate to={CREATE_WORKSPACE_PATH} replace />;
   }
 
   if (myWorkspaces.length === 1) {
-    return <Navigate to="/app" replace />;
+    return <Navigate to={DASHBOARD_PATH} replace />;
   }
 
   return (
@@ -55,7 +56,7 @@ const SelectWorkspace = () => {
               type="button"
               onClick={() => {
                 selectWorkspace(workspace.id);
-                navigate("/app", { replace: true });
+                navigate(DASHBOARD_PATH, { replace: true });
               }}
               className="flex items-center gap-4 rounded-xl border border-border/70 bg-secondary/20 px-4 py-4 text-left hover:border-primary/40 hover:bg-secondary/40 transition-colors"
             >

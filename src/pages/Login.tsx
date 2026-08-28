@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { useNavigate, Link, Navigate } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { useData } from "@/contexts/DataContext";
+import { postAuthRoute } from "@/lib/auth/postAuthRouting";
 import { LogoMark } from "@/components/brand/Logo";
 import { ArrowLeft, Mail, Lock, AlertCircle } from "lucide-react";
 
@@ -9,8 +10,14 @@ const Login = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<"bad" | "rate-limited" | false>(false);
-  const { login, isAuthenticated, isPasswordRecovery, authReady } = useData();
-  const navigate = useNavigate();
+  const [submitting, setSubmitting] = useState(false);
+  const {
+    login,
+    isAuthenticated,
+    isPasswordRecovery,
+    authReady,
+    postAuthDestination,
+  } = useData();
 
   if (!authReady) {
     return (
@@ -21,25 +28,37 @@ const Login = () => {
   }
 
   if (isPasswordRecovery) return <Navigate to="/redefinir-senha" replace />;
-  if (isAuthenticated) return <Navigate to="/app" replace />;
+
+  // Redirect declarativo (sem useEffect/ref). Evita travar em "Entrando…" se o
+  // bootstrap oscilar — o <Navigate> remonta e tenta de novo.
+  if (isAuthenticated && postAuthDestination !== "pending") {
+    return (
+      <>
+        <Navigate to={postAuthRoute(postAuthDestination)} replace />
+        <div className="min-h-screen flex items-center justify-center text-sm text-muted-foreground">
+          Entrando…
+        </div>
+      </>
+    );
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const result = await login(email, password);
-    if (result === "bad" || result === "rate-limited") {
-      setError(result);
-      setTimeout(() => setError(false), 3000);
-      return;
+    if (submitting) return;
+
+    setSubmitting(true);
+    setError(false);
+
+    try {
+      const result = await login(email, password);
+      if (result === "bad" || result === "rate-limited") {
+        setError(result);
+        setTimeout(() => setError(false), 3000);
+      }
+      // Destino pós-auth: onAuthStateChange → bootstrap → <Navigate> acima.
+    } finally {
+      setSubmitting(false);
     }
-    if (result === "no-workspace") {
-      navigate("/app/workspace/novo", { replace: true });
-      return;
-    }
-    if (result === "choose-workspace") {
-      navigate("/app/workspaces", { replace: true });
-      return;
-    }
-    navigate("/app", { replace: true });
   };
 
   return (
@@ -113,6 +132,7 @@ const Login = () => {
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="seu@email.com"
                 required
+                autoComplete="email"
                 className="w-full pl-10 pr-4 py-3 rounded-lg text-sm text-foreground placeholder:text-muted-foreground bg-secondary/50 border border-border focus:border-primary/60 focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all"
               />
             </div>
@@ -134,6 +154,7 @@ const Login = () => {
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Digite sua senha"
                 required
+                autoComplete="current-password"
                 className="w-full pl-10 pr-4 py-3 rounded-lg text-sm text-foreground placeholder:text-muted-foreground bg-secondary/50 border border-border focus:border-primary/60 focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all"
               />
             </div>
@@ -142,12 +163,13 @@ const Login = () => {
           {/* Submit */}
           <button
             type="submit"
-            className="w-full py-3.5 mt-2 rounded-lg text-sm font-semibold bg-foreground text-background hover:bg-foreground/90 transition-all hover:-translate-y-0.5"
+            disabled={submitting}
+            className="w-full py-3.5 mt-2 rounded-lg text-sm font-semibold bg-foreground text-background hover:bg-foreground/90 transition-all hover:-translate-y-0.5 disabled:opacity-60 disabled:hover:translate-y-0"
             style={{
               boxShadow: "0 4px 20px hsl(var(--glow-primary) / 0.25)",
             }}
           >
-            Entrar na plataforma
+            {submitting ? "Entrando…" : "Entrar na plataforma"}
           </button>
 
           {error && (

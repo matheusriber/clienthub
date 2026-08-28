@@ -62,7 +62,20 @@ import {
   MIN_PASSWORD_LENGTH,
   passwordResetRedirectTo,
 } from "@/lib/auth/passwordRecovery";
+import {
+  resolvePostAuthDestination,
+  type PostAuthDestination,
+} from "@/lib/auth/postAuthRouting";
 import type { AuthChangeEvent } from "@supabase/supabase-js";
+
+function authDebug(message: string, details?: Record<string, string | number | boolean | null | undefined>) {
+  if (!import.meta.env.DEV) return;
+  if (details) {
+    console.debug(`[auth] ${message}`, details);
+    return;
+  }
+  console.debug(`[auth] ${message}`);
+}
 
 function isWorkspaceMember(
   members: WorkspaceMember[],
@@ -90,8 +103,13 @@ interface DataContextType {
   currentPermissions: ReadonlySet<Permission>;
   /** Login normal concluído (não inclui sessão de PASSWORD_RECOVERY). */
   isAuthenticated: boolean;
+  /** Destino pós-auth derivado das memberships ativas. */
+  postAuthDestination: PostAuthDestination;
+  /** Usuário autenticado sem nenhuma licença ativa. */
+  needsFirstWorkspace: boolean;
+  activeMembershipCount: number;
   userName: string;
-  login: (email: string, password: string) => Promise<"ok" | "bad" | "no-workspace" | "rate-limited" | "choose-workspace">;
+  login: (email: string, password: string) => Promise<"ok" | "bad" | "rate-limited">;
   logout: () => Promise<void>;
   register: (nome: string, email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   requestPasswordReset: (email: string) => Promise<{ ok: boolean; message: string }>;
@@ -152,8 +170,14 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
   const persistTimer = useRef<number | null>(null);
   const skipPersist = useRef(true);
   const passwordRecoveryRef = useRef(false);
+  const lastBootstrappedUserIdRef = useRef<string | null>(null);
+  const bootstrapSeqRef = useRef(0);
+  const bootstrapUserRef = useRef<
+    (nextSession: Session | null, event?: AuthChangeEvent) => Promise<void>
+  >(async () => undefined);
 
   const refreshMemberships = useCallback(async (userId: string) => {
+    authDebug("refreshMemberships", { userId });
     await activatePendingMemberships(userId);
     const bundle = await fetchMembershipBundle(userId);
     setWorkspaces(bundle.workspaces);
@@ -175,15 +199,90 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
     });
   }, []);
 
+  const loadUserProfile = useCallback(async (authUserId: string, fallbackSession: Session): Promise<User> => {
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("id, full_name, email")
+      .eq("id", authUserId)
+      .maybeSingle();
+
+    if (profileError) throw profileError;
+
+    return profile
+      ? profileToUser(profile)
+      : {
+          id: authUserId,
+          nome: String(
+            fallbackSession.user.user_metadata?.full_name ??
+              fallbackSession.user.email?.split("@")[0] ??
+              "Utilizador"
+          ),
+          email: fallbackSession.user.email ?? "",
+        };
+  }, []);
+
+  const applyMembershipRouting = useCallback(
+    (
+      userId: string,
+      bundle: { workspaces: Workspace[]; workspaceMembers: WorkspaceMember[] }
+    ) => {
+      const activeWorkspaces = workspacesForUser(bundle.workspaces, bundle.workspaceMembers, userId);
+
+      if (activeWorkspaces.length === 0) {
+        setCurrentWorkspaceId(null);
+        storeWorkspaceId(null);
+        return { activeCount: 0, workspaceId: null as string | null };
+      }
+
+      const storedId = readStoredWorkspaceId();
+      const preferred =
+        storedId && activeWorkspaces.some((workspace) => workspace.id === storedId)
+          ? storedId
+          : activeWorkspaces.length === 1
+            ? activeWorkspaces[0]?.id ?? null
+            : null;
+
+      const workspaceId =
+        preferred ??
+        (activeWorkspaces.length === 1 ? activeWorkspaces[0]?.id ?? null : null);
+
+      setCurrentWorkspaceId(workspaceId);
+      storeWorkspaceId(workspaceId);
+
+      return { activeCount: activeWorkspaces.length, workspaceId };
+    },
+    []
+  );
+
   const bootstrapUser = useCallback(
     async (nextSession: Session | null, event?: AuthChangeEvent) => {
+      const seq = ++bootstrapSeqRef.current;
+      authDebug("bootstrapUser:start", {
+        event: event ?? "manual",
+        userId: nextSession?.user?.id ?? null,
+        seq,
+      });
+
       if (event === "PASSWORD_RECOVERY") {
         passwordRecoveryRef.current = true;
         setIsPasswordRecovery(true);
         setRecoverySessionReady(Boolean(nextSession));
         setSession(nextSession);
         if (nextSession) applySessionUser(nextSession);
+        lastBootstrappedUserIdRef.current = nextSession?.user?.id ?? null;
         setAuthReady(true);
+        authDebug("bootstrapUser:done", { event, mode: "password-recovery", seq });
+        return;
+      }
+
+      // Refresh de token não precisa recarregar memberships.
+      if (
+        event === "TOKEN_REFRESHED" &&
+        nextSession?.user?.id &&
+        nextSession.user.id === lastBootstrappedUserIdRef.current
+      ) {
+        setSession(nextSession);
+        authDebug("bootstrapUser:done", { event, mode: "token-refresh-skip", seq });
         return;
       }
 
@@ -200,7 +299,9 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
         setWorkspaceData({});
         setCurrentWorkspaceId(null);
         storeWorkspaceId(null);
+        lastBootstrappedUserIdRef.current = null;
         setAuthReady(true);
+        authDebug("bootstrapUser:done", { event: event ?? "manual", mode: "signed-out", seq });
         return;
       }
 
@@ -209,69 +310,89 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
         applySessionUser(nextSession);
         setIsPasswordRecovery(true);
         setRecoverySessionReady(true);
+        lastBootstrappedUserIdRef.current = nextSession.user.id;
         setAuthReady(true);
+        authDebug("bootstrapUser:done", { event: event ?? "manual", mode: "recovery-session", seq });
         return;
       }
 
-      const authUser = nextSession.user;
-      const { data: profile, error: profileError } = await supabase
-        .from("profiles")
-        .select("id, full_name, email")
-        .eq("id", authUser.id)
-        .maybeSingle();
+      try {
+        const authUser = nextSession.user;
+        const user = await loadUserProfile(authUser.id, nextSession);
+        if (seq !== bootstrapSeqRef.current) {
+          authDebug("bootstrapUser:stale", { seq, current: bootstrapSeqRef.current });
+          return;
+        }
+        setCurrentUser(user);
 
-      if (profileError) throw profileError;
-
-      const user = profile
-        ? profileToUser(profile)
-        : {
-            id: authUser.id,
-            nome: String(authUser.user_metadata?.full_name ?? authUser.email?.split("@")[0] ?? "Utilizador"),
-            email: authUser.email ?? "",
-          };
-
-      setCurrentUser(user);
-
-      const bundle = await refreshMemberships(authUser.id);
-      const activeWorkspaces = workspacesForUser(bundle.workspaces, bundle.workspaceMembers, authUser.id);
-      const storedId = readStoredWorkspaceId();
-      const preferred =
-        storedId && activeWorkspaces.some((workspace) => workspace.id === storedId)
-          ? storedId
-          : activeWorkspaces[0]?.id ?? null;
-
-      setCurrentWorkspaceId(preferred);
-      storeWorkspaceId(preferred);
-      setAuthReady(true);
+        const bundle = await refreshMemberships(authUser.id);
+        if (seq !== bootstrapSeqRef.current) {
+          authDebug("bootstrapUser:stale", { seq, current: bootstrapSeqRef.current });
+          return;
+        }
+        applyMembershipRouting(authUser.id, bundle);
+        lastBootstrappedUserIdRef.current = authUser.id;
+        setAuthReady(true);
+        authDebug("bootstrapUser:done", {
+          event: event ?? "manual",
+          mode: "full",
+          memberships: bundle.workspaceMembers.length,
+          seq,
+        });
+      } catch (error) {
+        console.error("Falha no bootstrap de sessão:", error);
+        if (seq === bootstrapSeqRef.current) {
+          setAuthReady(true);
+        }
+      }
     },
-    [refreshMemberships, applySessionUser]
+    [refreshMemberships, applySessionUser, loadUserProfile, applyMembershipRouting]
   );
+
+  bootstrapUserRef.current = bootstrapUser;
 
   useEffect(() => {
     let cancelled = false;
 
-    (async () => {
-      const { data } = await supabase.auth.getSession();
-      if (cancelled) return;
-      try {
-        await bootstrapUser(data.session);
-      } catch (error) {
-        console.error("Falha ao restaurar sessão:", error);
-        setAuthReady(true);
-      }
-    })();
-
+    // Fonte única: onAuthStateChange (inclui INITIAL_SESSION e SIGNED_IN).
+    // setTimeout evita deadlock do GoTrue ao usar o client dentro do callback.
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, nextSession) => {
-      void bootstrapUser(nextSession, event);
+      authDebug("onAuthStateChange", {
+        event,
+        userId: nextSession?.user?.id ?? null,
+      });
+
+      window.setTimeout(() => {
+        if (cancelled) return;
+
+        if (
+          event === "INITIAL_SESSION" ||
+          event === "SIGNED_IN" ||
+          event === "SIGNED_OUT" ||
+          event === "PASSWORD_RECOVERY" ||
+          event === "TOKEN_REFRESHED" ||
+          event === "USER_UPDATED"
+        ) {
+          // Só bloqueia a UI no primeiro SIGNED_IN deste user — SIGNED_IN
+          // duplicado não pode desmontar o <Navigate> do Login no meio do redirect.
+          if (
+            event === "SIGNED_IN" &&
+            nextSession?.user?.id !== lastBootstrappedUserIdRef.current
+          ) {
+            setAuthReady(false);
+          }
+          void bootstrapUserRef.current(nextSession, event);
+        }
+      }, 0);
     });
 
     return () => {
       cancelled = true;
       subscription.unsubscribe();
     };
-  }, [bootstrapUser]);
+  }, []);
 
   useEffect(() => {
     if (!currentWorkspaceId || !currentUser || isPasswordRecovery) return;
@@ -490,44 +611,31 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
     [updateSlice, can]
   );
 
-  const login = useCallback(
-    async (
-      email: string,
-      password: string
-    ): Promise<"ok" | "bad" | "no-workspace" | "rate-limited" | "choose-workspace"> => {
-      const em = email.trim().toLowerCase();
-      const { data, error } = await supabase.auth.signInWithPassword({ email: em, password });
+  const login = useCallback(async (email: string, password: string): Promise<"ok" | "bad" | "rate-limited"> => {
+    const em = email.trim().toLowerCase();
+    setAuthReady(false);
+    authDebug("login:start");
 
-      if (error) {
-        if (error.message.toLowerCase().includes("rate")) return "rate-limited";
-        return "bad";
-      }
+    const { data, error } = await supabase.auth.signInWithPassword({ email: em, password });
 
-      if (!data.user) return "bad";
+    if (error) {
+      setAuthReady(true);
+      authDebug("login:error", { message: error.message });
+      if (error.message.toLowerCase().includes("rate")) return "rate-limited";
+      return "bad";
+    }
 
-      const bundle = await refreshMemberships(data.user.id);
-      const activeWorkspaces = workspacesForUser(bundle.workspaces, bundle.workspaceMembers, data.user.id);
-      if (activeWorkspaces.length === 0) return "no-workspace";
+    if (!data.user) {
+      setAuthReady(true);
+      authDebug("login:error", { message: "missing-user" });
+      return "bad";
+    }
 
-      const storedId = readStoredWorkspaceId();
-      const preferred =
-        storedId && activeWorkspaces.some((workspace) => workspace.id === storedId)
-          ? storedId
-          : null;
-
-      if (activeWorkspaces.length > 1 && !preferred) {
-        setCurrentWorkspaceId(null);
-        storeWorkspaceId(null);
-        return "choose-workspace";
-      }
-
-      const workspaceId = preferred ?? activeWorkspaces[0]?.id ?? null;
-      setCurrentWorkspaceId(workspaceId);
-      storeWorkspaceId(workspaceId);
-      return "ok";
-    },
-    [refreshMemberships]
-  );
+    // Bootstrap + navegação pós-login ficam a cargo de onAuthStateChange(SIGNED_IN)
+    // e do useEffect em Login.tsx (sem PostAuthRedirect nesta página).
+    authDebug("login:ok-waiting-signed-in", { userId: data.user.id });
+    return "ok";
+  }, []);
 
   const logout = useCallback(async () => {
     await supabase.auth.signOut();
@@ -778,8 +886,35 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
     skipPersist.current = false;
   }, [currentWorkspaceId]);
 
-  const isAuthenticated =
-    currentUser !== null && session !== null && !isPasswordRecovery;
+  const isAuthenticated = session?.user != null && !isPasswordRecovery;
+
+  const activeMembershipCount = useMemo(() => {
+    if (!currentUser) return 0;
+    return workspacesForUser(workspaces, workspaceMembers, currentUser.id).length;
+  }, [currentUser, workspaces, workspaceMembers]);
+
+  const postAuthDestination = useMemo(
+    (): PostAuthDestination =>
+      resolvePostAuthDestination({
+        authReady,
+        hasSession: session !== null,
+        isPasswordRecovery,
+        workspaces,
+        workspaceMembers,
+        userId: session?.user?.id ?? null,
+        currentWorkspaceId,
+      }),
+    [
+      authReady,
+      session,
+      isPasswordRecovery,
+      workspaces,
+      workspaceMembers,
+      currentWorkspaceId,
+    ]
+  );
+
+  const needsFirstWorkspace = postAuthDestination === "create-workspace";
   const userName = currentUser?.nome ?? "Utilizador";
 
   const value: DataContextType = {
@@ -793,6 +928,9 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
     currentUser,
     currentPermissions,
     isAuthenticated,
+    postAuthDestination,
+    needsFirstWorkspace,
+    activeMembershipCount,
     userName,
     login,
     logout,
