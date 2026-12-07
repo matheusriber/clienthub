@@ -3,6 +3,7 @@ import {
   adminClient,
   corsHeaders,
   digitsOnly,
+  ensureOpenTicket,
   evolutionFetch,
   jidToPhone,
   json,
@@ -81,11 +82,22 @@ Deno.serve(async (request) => {
     const externalId: string | null = sent.data?.key?.id ?? null;
     const now = new Date().toISOString();
 
+    // Quem responde assume o chamado; se a conversa estava resolvida, abre um novo
+    const ticket = await ensureOpenTicket(admin, body.workspaceId, conversation.id, now, auth.userId);
+    await admin
+      .from("chat_tickets")
+      .update({
+        assigned_to: ticket.assigned_to ?? auth.userId,
+        first_response_at: ticket.first_response_at ?? now,
+      })
+      .eq("id", ticket.id);
+
     const { data: message, error: insertError } = await admin
       .from("chat_messages")
       .insert({
         workspace_id: body.workspaceId,
         conversation_id: conversation.id,
+        ticket_id: ticket.id,
         external_id: externalId,
         direction: "out",
         body: text,

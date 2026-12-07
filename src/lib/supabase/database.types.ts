@@ -346,6 +346,7 @@ export interface Database {
           last_message_at: string;
           last_message_preview: string;
           unread_count: number;
+          current_ticket_id: string | null;
           created_at: string;
         };
         Insert: {
@@ -357,6 +358,7 @@ export interface Database {
           last_message_at?: string;
           last_message_preview?: string;
           unread_count?: number;
+          current_ticket_id?: string | null;
           created_at?: string;
         };
         Update: {
@@ -368,6 +370,7 @@ export interface Database {
           last_message_at?: string;
           last_message_preview?: string;
           unread_count?: number;
+          current_ticket_id?: string | null;
           created_at?: string;
         };
         Relationships: [];
@@ -377,6 +380,7 @@ export interface Database {
           id: string;
           workspace_id: string;
           conversation_id: string;
+          ticket_id: string | null;
           external_id: string | null;
           direction: "in" | "out";
           body: string;
@@ -389,6 +393,7 @@ export interface Database {
           id?: string;
           workspace_id: string;
           conversation_id: string;
+          ticket_id?: string | null;
           external_id?: string | null;
           direction: "in" | "out";
           body?: string;
@@ -401,6 +406,7 @@ export interface Database {
           id?: string;
           workspace_id?: string;
           conversation_id?: string;
+          ticket_id?: string | null;
           external_id?: string | null;
           direction?: "in" | "out";
           body?: string;
@@ -409,6 +415,78 @@ export interface Database {
           sent_by?: string | null;
           created_at?: string;
         };
+        Relationships: [];
+      };
+      chat_tickets: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          conversation_id: string;
+          number: number;
+          status: "open" | "resolved";
+          assigned_to: string | null;
+          opened_at: string;
+          first_response_at: string | null;
+          resolved_at: string | null;
+          resolved_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          conversation_id: string;
+          number?: number;
+          status?: "open" | "resolved";
+          assigned_to?: string | null;
+          opened_at?: string;
+          first_response_at?: string | null;
+          resolved_at?: string | null;
+          resolved_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          workspace_id?: string;
+          conversation_id?: string;
+          number?: number;
+          status?: "open" | "resolved";
+          assigned_to?: string | null;
+          opened_at?: string;
+          first_response_at?: string | null;
+          resolved_at?: string | null;
+          resolved_by?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      chat_tags: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          name: string;
+          color: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          name: string;
+          color?: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          workspace_id?: string;
+          name?: string;
+          color?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      chat_ticket_tags: {
+        Row: { ticket_id: string; tag_id: string; workspace_id: string };
+        Insert: { ticket_id: string; tag_id: string; workspace_id: string };
+        Update: { ticket_id?: string; tag_id?: string; workspace_id?: string };
         Relationships: [];
       };
     };
@@ -428,6 +506,18 @@ export interface Database {
       member_has_permission: {
         Args: { target_workspace_id: string; target_permission: string };
         Returns: boolean;
+      };
+      chat_assign_ticket: {
+        Args: { p_ticket_id: string; p_user_id: string | null };
+        Returns: undefined;
+      };
+      chat_resolve_ticket: {
+        Args: { p_ticket_id: string };
+        Returns: undefined;
+      };
+      chat_reopen_ticket: {
+        Args: { p_ticket_id: string };
+        Returns: undefined;
       };
       is_workspace_owner: {
         Args: { target_workspace_id: string };

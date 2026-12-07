@@ -1,5 +1,5 @@
 // Recebe eventos da Evolution API. Autenticação por token na URL (?token=...).
-import { adminClient, corsHeaders, jidToPhone, json } from "../_shared/common.ts";
+import { adminClient, corsHeaders, ensureOpenTicket, jidToPhone, json } from "../_shared/common.ts";
 
 function normalizeEvent(event: unknown): string {
   return String(event ?? "").toLowerCase().replace(/_/g, ".");
@@ -127,9 +127,25 @@ Deno.serve(async (request) => {
         }
 
         const externalId: string | null = key.id ?? null;
+
+        // Evento duplicado ou eco de mensagem enviada pelo ClientHub: não abre chamado novo
+        if (externalId) {
+          const { data: dup } = await admin
+            .from("chat_messages")
+            .select("id")
+            .eq("workspace_id", workspaceId)
+            .eq("external_id", externalId)
+            .maybeSingle();
+          if (dup) continue;
+        }
+
+        // Toda mensagem pertence a um chamado: se não houver aberto, abre (fica na fila)
+        const ticket = await ensureOpenTicket(admin, workspaceId, conversationId, timestamp);
+
         const { error: msgError } = await admin.from("chat_messages").insert({
           workspace_id: workspaceId,
           conversation_id: conversationId,
+          ticket_id: ticket.id,
           external_id: externalId,
           direction: fromMe ? "out" : "in",
           body,
@@ -141,6 +157,15 @@ Deno.serve(async (request) => {
         // 23505 = já existe (mensagem enviada pelo ClientHub ou evento duplicado)
         if (msgError && msgError.code !== "23505") throw msgError;
         if (msgError) continue;
+
+        // Resposta dada direto pelo celular também conta como primeira resposta
+        if (fromMe && !ticket.first_response_at) {
+          await admin
+            .from("chat_tickets")
+            .update({ first_response_at: timestamp })
+            .eq("id", ticket.id)
+            .is("first_response_at", null);
+        }
 
         const patch: Record<string, unknown> = {
           last_message_at: timestamp,
