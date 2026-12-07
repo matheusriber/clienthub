@@ -6,7 +6,7 @@ import { workspacesForUser, licenseLabel } from "@/data/seedData";
 import { LogoMark } from "@/components/brand/Logo";
 import {
   LayoutDashboard, Users, Star, Target,
-  FolderKanban, Heart, MessageCircle, BarChart3, LogOut, Pencil, Check, X, Map, ChevronsUpDown
+  FolderKanban, Heart, MessageCircle, KanbanSquare, BarChart3, LogOut, Pencil, Check, X, Map, ChevronsUpDown
 } from "lucide-react";
 
 const navItems = [
@@ -19,6 +19,7 @@ const navItems = [
   { id: "map", label: "Mapa de Clientes", icon: Map, path: "/app/mapa" },
   { section: "Gestão" },
   { id: "chat", label: "Conversas", icon: MessageCircle, path: "/app/conversas", permission: "chat.view" },
+  { id: "atendimentos", label: "Atendimentos", icon: KanbanSquare, path: "/app/atendimentos", permission: "chat.view" },
   { id: "gestao", label: "Gestão", icon: FolderKanban, path: "/app/gestao" },
   { id: "nps", label: "NPS & Satisfação", icon: Heart, path: "/app/nps" },
   { section: "Relatórios" },
@@ -32,6 +33,7 @@ const pageTitles: Record<string, { title: string; sub: string }> = {
   "/app/radar": { title: "Radar de Saúde", sub: "Monitoramento em tempo real" },
   "/app/mapa": { title: "Mapa de Clientes", sub: "Distribuição geográfica da carteira" },
   "/app/conversas": { title: "Conversas", sub: "WhatsApp com seus clientes" },
+  "/app/atendimentos": { title: "Atendimentos", sub: "Indicadores e quadro de chamados" },
   "/app/gestao": { title: "Gestão", sub: "Solicitações e implantação" },
   "/app/nps": { title: "NPS & Satisfação", sub: "Análise de satisfação" },
   "/app/reports": { title: "Relatórios", sub: "Exportar dados" },

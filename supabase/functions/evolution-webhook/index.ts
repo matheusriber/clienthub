@@ -1,5 +1,5 @@
 // Recebe eventos da Evolution API. Autenticação por token na URL (?token=...).
-import { adminClient, corsHeaders, ensureOpenTicket, jidToPhone, json } from "../_shared/common.ts";
+import { adminClient, corsHeaders, ensureOpenTicket, jidToPhone, json, resumeIfPending } from "../_shared/common.ts";
 
 function normalizeEvent(event: unknown): string {
   return String(event ?? "").toLowerCase().replace(/_/g, ".");
@@ -141,6 +141,7 @@ Deno.serve(async (request) => {
 
         // Toda mensagem pertence a um chamado: se não houver aberto, abre (fica na fila)
         const ticket = await ensureOpenTicket(admin, workspaceId, conversationId, timestamp);
+        await resumeIfPending(admin, ticket);
 
         const { error: msgError } = await admin.from("chat_messages").insert({
           workspace_id: workspaceId,

@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { CheckCircle2, Clock, Loader2, RotateCcw, Tag as TagIcon, UserCheck, X } from "lucide-react";
+import { CheckCircle2, Clock, RotateCcw, Tag as TagIcon, UserCheck, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { CloseTicketDialog } from "@/components/chat/CloseTicketDialog";
 import { Input } from "@/components/ui/input";
 import {
   addTicketTag,
@@ -9,7 +10,6 @@ import {
   createTag,
   removeTicketTag,
   reopenTicket,
-  resolveTicket,
   type ChatTag,
   type ChatTicket,
   type TeamMember,
@@ -59,11 +59,14 @@ export function TicketPanel({
 }: Props) {
   const [busy, setBusy] = useState(false);
   const [tagInput, setTagInput] = useState("");
+  const [closeOpen, setCloseOpen] = useState(false);
 
   const nameOf = (id: string | null) => (id ? members.find((m) => m.id === id)?.name ?? "—" : null);
-  const isOpen = ticket.status === "open";
+  const isActive = ticket.status !== "resolved";
+  const isPending = ticket.status === "pending";
   const openedAt = new Date(ticket.opened_at).getTime();
-  const openFor = (isOpen ? now : new Date(ticket.resolved_at ?? now).getTime()) - openedAt;
+  const openFor = (isActive ? now : new Date(ticket.resolved_at ?? now).getTime()) - openedAt;
+  const outcomeLabel: Record<string, string> = { completed: "Concluído", pending: "Pendente", cancelled: "Cancelado" };
   const firstResponse = ticket.first_response_at
     ? new Date(ticket.first_response_at).getTime() - openedAt
     : null;
@@ -104,16 +107,22 @@ export function TicketPanel({
           <h3 className="text-[13px] font-semibold">Chamado #{ticket.number}</h3>
           <span
             className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-              isOpen ? "bg-amber-500/15 text-amber-400" : "bg-emerald-500/15 text-emerald-400"
+              isPending
+                ? "bg-orange-500/15 text-orange-400"
+                : isActive
+                  ? "bg-amber-500/15 text-amber-400"
+                  : ticket.outcome === "cancelled"
+                    ? "bg-slate-500/20 text-slate-300"
+                    : "bg-emerald-500/15 text-emerald-400"
             }`}
           >
-            {isOpen ? "Aberto" : "Resolvido"}
+            {isPending ? "Pendente" : isActive ? "Aberto" : ticket.outcome ? outcomeLabel[ticket.outcome] : "Encerrado"}
           </span>
         </div>
 
         <div className="space-y-2 rounded-lg border border-border/60 bg-secondary/30 p-3">
-          <Row label={isOpen ? "Aberto há" : "Duração"}>
-            <span className={isOpen ? SLA_TEXT_CLASS[slaTone(openFor)] : ""}>
+          <Row label={isActive ? "Aberto há" : "Duração"}>
+            <span className={isActive && !isPending ? SLA_TEXT_CLASS[slaTone(openFor)] : ""}>
               <Clock size={12} className="mr-1 inline -translate-y-px" />
               {formatDuration(openFor)}
             </span>
@@ -121,7 +130,7 @@ export function TicketPanel({
           <Row label="1ª resposta">
             {firstResponse != null ? (
               formatDuration(firstResponse)
-            ) : isOpen ? (
+            ) : isActive ? (
               <span className="text-amber-400">aguardando</span>
             ) : (
               "—"
@@ -133,14 +142,20 @@ export function TicketPanel({
           <Row label="Responsável">
             {ticket.assigned_to ? nameOf(ticket.assigned_to) : <span className="text-muted-foreground">Na fila</span>}
           </Row>
-          {!isOpen && ticket.resolved_at && (
-            <Row label="Resolvido por">
+          {!isActive && ticket.resolved_at && (
+            <Row label="Encerrado por">
               {nameOf(ticket.resolved_by) ?? "—"}
             </Row>
           )}
         </div>
+        {ticket.closing_note && (
+          <p className="rounded-lg border border-border/60 bg-secondary/30 p-3 text-[12px] text-muted-foreground">
+            <span className="font-semibold text-foreground">Nota: </span>
+            {ticket.closing_note}
+          </p>
+        )}
 
-        {canWrite && isOpen && (
+        {canWrite && isActive && (
           <div className="space-y-2">
             <select
               value={ticket.assigned_to ?? ""}
@@ -168,30 +183,43 @@ export function TicketPanel({
                   <UserCheck size={14} className="mr-1.5" /> Assumir
                 </Button>
               )}
-              <Button
-                size="sm"
-                className="flex-1"
-                disabled={busy}
-                onClick={() => run(() => resolveTicket(ticket.id), "Chamado resolvido.")}
-              >
-                {busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 size={14} className="mr-1.5" />}
-                Resolver
+              {isPending && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="flex-1"
+                  disabled={busy}
+                  onClick={() => run(() => reopenTicket(ticket.id), "Atendimento retomado.")}
+                >
+                  <RotateCcw size={14} className="mr-1.5" /> Retomar
+                </Button>
+              )}
+              <Button size="sm" className="flex-1" disabled={busy} onClick={() => setCloseOpen(true)}>
+                <CheckCircle2 size={14} className="mr-1.5" />
+                Encerrar
               </Button>
             </div>
           </div>
         )}
 
-        {canWrite && !isOpen && (
+        {canWrite && !isActive && (
           <Button
             size="sm"
             variant="outline"
             className="w-full"
             disabled={busy}
-            onClick={() => run(() => reopenTicket(ticket.id), "Chamado reaberto.")}
+            onClick={() => run(() => reopenTicket(ticket.id), "Atendimento reaberto.")}
           >
-            <RotateCcw size={14} className="mr-1.5" /> Reabrir chamado
+            <RotateCcw size={14} className="mr-1.5" /> Reabrir atendimento
           </Button>
         )}
+        <CloseTicketDialog
+          open={closeOpen}
+          onOpenChange={setCloseOpen}
+          ticketId={ticket.id}
+          ticketNumber={ticket.number}
+          onClosed={onChanged}
+        />
       </section>
 
       {/* Tags */}
@@ -293,7 +321,14 @@ export function TicketPanel({
                     {new Date(item.opened_at).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}
                   </span>
                   <span>
-                    {item.status === "resolved" ? "resolvido" : "aberto"} · {formatDuration(total)}
+                    {item.outcome === "cancelled"
+                      ? "cancelado"
+                      : item.status === "resolved"
+                        ? "concluído"
+                        : item.status === "pending"
+                          ? "pendente"
+                          : "aberto"}{" "}
+                    · {formatDuration(total)}
                   </span>
                 </li>
               );

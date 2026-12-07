@@ -139,7 +139,7 @@ export async function ensureOpenTicket(
     .from("chat_tickets")
     .select(columns)
     .eq("conversation_id", conversationId)
-    .eq("status", "open")
+    .in("status", ["open", "pending"])
     .maybeSingle();
   if (open) return open as TicketRow;
 
@@ -160,7 +160,7 @@ export async function ensureOpenTicket(
       .from("chat_tickets")
       .select(columns)
       .eq("conversation_id", conversationId)
-      .eq("status", "open")
+      .in("status", ["open", "pending"])
       .maybeSingle();
     if (again) return again as TicketRow;
     throw error ?? new Error("ticket insert failed");
@@ -172,4 +172,13 @@ export async function ensureOpenTicket(
     .eq("id", conversationId);
 
   return created as TicketRow;
+}
+
+/** Atendimento pendente que recebe/envia mensagem volta a ser "aberto" e sai do quadro. */
+export async function resumeIfPending(admin: SupabaseClient, ticket: TicketRow): Promise<void> {
+  if (ticket.status !== "pending") return;
+  await admin
+    .from("chat_tickets")
+    .update({ status: "open", outcome: null, closed_at: null, resolved_at: null, resolved_by: null, board_column_id: null })
+    .eq("id", ticket.id);
 }

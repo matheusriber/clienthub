@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, CheckCheck, Loader2, MessageCircle, Plus, Search, Send, Settings2 } from "lucide-react";
 import { toast } from "sonner";
+import { useSearchParams } from "react-router-dom";
 import { useData } from "@/contexts/DataContext";
 import { supabase } from "@/lib/supabase/client";
 import {
@@ -85,7 +86,8 @@ const Conversas = () => {
   const workspaceId = currentWorkspaceId as string;
   const queryClient = useQueryClient();
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [searchParams] = useSearchParams();
+  const [selectedId, setSelectedId] = useState<string | null>(searchParams.get("c"));
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -228,7 +230,7 @@ const Conversas = () => {
     const counts: Record<Tab, number> = { fila: 0, minhas: 0, abertas: 0, resolvidas: 0 };
     for (const conversation of conversations) {
       const ticket = conversation.current_ticket_id ? ticketById.get(conversation.current_ticket_id) : undefined;
-      if (ticket?.status === "open") {
+      if (ticket && ticket.status !== "resolved") {
         counts.abertas += 1;
         if (!ticket.assigned_to) counts.fila += 1;
         if (ticket.assigned_to === currentUserId) counts.minhas += 1;
@@ -243,7 +245,7 @@ const Conversas = () => {
     const term = search.trim().toLowerCase();
     return conversations.filter((conversation) => {
       const ticket = conversation.current_ticket_id ? ticketById.get(conversation.current_ticket_id) : undefined;
-      const open = ticket?.status === "open";
+      const open = !!ticket && ticket.status !== "resolved";
       if (tab === "fila" && !(open && !ticket?.assigned_to)) return false;
       if (tab === "minhas" && !(open && ticket?.assigned_to === currentUserId)) return false;
       if (tab === "abertas" && !open) return false;
@@ -372,7 +374,7 @@ const Conversas = () => {
               ["fila", "Fila"],
               ["minhas", "Minhas"],
               ["abertas", "Abertas"],
-              ["resolvidas", "Resolv."],
+              ["resolvidas", "Encerr."],
             ] as Array<[Tab, string]>).map(([id, label]) => (
               <button
                 key={id}
@@ -424,7 +426,8 @@ const Conversas = () => {
             const client = clientFor(conversation);
             const active = conversation.id === selectedId;
             const ticket = ticketOf(conversation);
-            const ticketOpen = ticket?.status === "open";
+            const ticketOpen = !!ticket && ticket.status !== "resolved";
+            const ticketPending = ticket?.status === "pending";
             const age = ticket ? now - new Date(ticket.opened_at).getTime() : 0;
             const assignee = ticket?.assigned_to ? members.find((m) => m.id === ticket.assigned_to)?.name : null;
             const chips = ticket ? tagsByTicket.get(ticket.id) ?? [] : [];
@@ -465,13 +468,19 @@ const Conversas = () => {
                       <span className="text-muted-foreground">#{ticket.number}</span>
                       {ticketOpen ? (
                         <>
-                          <span className={`font-medium ${SLA_TEXT_CLASS[slaTone(age)]}`}>⏱ {formatDuration(age)}</span>
+                          {ticketPending ? (
+                            <span className="font-medium text-orange-400">⏸ Pendente</span>
+                          ) : (
+                            <span className={`font-medium ${SLA_TEXT_CLASS[slaTone(age)]}`}>⏱ {formatDuration(age)}</span>
+                          )}
                           <span className="truncate text-muted-foreground">
                             · {assignee ?? (ticket.assigned_to ? "…" : "Na fila")}
                           </span>
                         </>
                       ) : (
-                        <span className="text-emerald-400">✓ Resolvido</span>
+                        <span className={ticket.outcome === "cancelled" ? "text-slate-400" : "text-emerald-400"}>
+                          {ticket.outcome === "cancelled" ? "✕ Cancelado" : "✓ Concluído"}
+                        </span>
                       )}
                       {chips.slice(0, 2).map((tag) => (
                         <span
@@ -512,10 +521,21 @@ const Conversas = () => {
               {selectedTicket && (
                 <span
                   className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-                    selectedTicket.status === "open" ? "bg-amber-500/15 text-amber-400" : "bg-emerald-500/15 text-emerald-400"
+                    selectedTicket.status === "pending"
+                      ? "bg-orange-500/15 text-orange-400"
+                      : selectedTicket.status === "open"
+                        ? "bg-amber-500/15 text-amber-400"
+                        : "bg-emerald-500/15 text-emerald-400"
                   }`}
                 >
-                  #{selectedTicket.number} · {selectedTicket.status === "open" ? "Aberto" : "Resolvido"}
+                  #{selectedTicket.number} ·{" "}
+                  {selectedTicket.status === "pending"
+                    ? "Pendente"
+                    : selectedTicket.status === "open"
+                      ? "Aberto"
+                      : selectedTicket.outcome === "cancelled"
+                        ? "Cancelado"
+                        : "Concluído"}
                 </span>
               )}
             </header>
@@ -561,7 +581,7 @@ const Conversas = () => {
                   </div>
                     {endsTicket && messageTicket?.status === "resolved" && messageTicket.resolved_at && (
                       <TicketDivider tone="resolved">
-                        Chamado #{messageTicket.number} resolvido
+                        Chamado #{messageTicket.number} {messageTicket.outcome === "cancelled" ? "cancelado" : "concluído"}
                         {messageTicket.resolved_by ? ` por ${members.find((m) => m.id === messageTicket.resolved_by)?.name ?? "—"}` : ""}
                         {" · "}
                         {formatDuration(
@@ -584,7 +604,7 @@ const Conversas = () => {
                 <div className="space-y-1.5">
                   {selectedTicket?.status === "resolved" && (
                     <p className="text-center text-[11px] text-muted-foreground">
-                      Chamado resolvido. Enviar uma mensagem abre um novo chamado atribuído a você.
+                      Atendimento encerrado. Enviar uma mensagem abre um novo atendimento atribuído a você.
                     </p>
                   )}
                 <div className="flex items-end gap-2">

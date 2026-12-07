@@ -9,6 +9,7 @@ import {
   json,
   loadEvolutionConfig,
   requirePermission,
+  resumeIfPending,
 } from "../_shared/common.ts";
 
 type Body = {
@@ -84,6 +85,7 @@ Deno.serve(async (request) => {
 
     // Quem responde assume o chamado; se a conversa estava resolvida, abre um novo
     const ticket = await ensureOpenTicket(admin, body.workspaceId, conversation.id, now, auth.userId);
+    await resumeIfPending(admin, ticket);
     await admin
       .from("chat_tickets")
       .update({

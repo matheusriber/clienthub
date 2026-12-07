@@ -6,6 +6,8 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[];
 
+export type TicketOutcome = "completed" | "pending" | "cancelled";
+
 export interface Database {
   public: {
     Tables: {
@@ -423,12 +425,16 @@ export interface Database {
           workspace_id: string;
           conversation_id: string;
           number: number;
-          status: "open" | "resolved";
+          status: "open" | "pending" | "resolved";
           assigned_to: string | null;
           opened_at: string;
           first_response_at: string | null;
           resolved_at: string | null;
           resolved_by: string | null;
+          outcome: TicketOutcome | null;
+          closing_note: string | null;
+          closed_at: string | null;
+          board_column_id: string | null;
           created_at: string;
         };
         Insert: {
@@ -436,12 +442,16 @@ export interface Database {
           workspace_id: string;
           conversation_id: string;
           number?: number;
-          status?: "open" | "resolved";
+          status?: "open" | "pending" | "resolved";
           assigned_to?: string | null;
           opened_at?: string;
           first_response_at?: string | null;
           resolved_at?: string | null;
           resolved_by?: string | null;
+          outcome?: TicketOutcome | null;
+          closing_note?: string | null;
+          closed_at?: string | null;
+          board_column_id?: string | null;
           created_at?: string;
         };
         Update: {
@@ -449,12 +459,46 @@ export interface Database {
           workspace_id?: string;
           conversation_id?: string;
           number?: number;
-          status?: "open" | "resolved";
+          status?: "open" | "pending" | "resolved";
           assigned_to?: string | null;
           opened_at?: string;
           first_response_at?: string | null;
           resolved_at?: string | null;
           resolved_by?: string | null;
+          outcome?: TicketOutcome | null;
+          closing_note?: string | null;
+          closed_at?: string | null;
+          board_column_id?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      chat_board_columns: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          name: string;
+          color: string;
+          position: number;
+          outcome: TicketOutcome | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          name: string;
+          color?: string;
+          position?: number;
+          outcome?: TicketOutcome | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          workspace_id?: string;
+          name?: string;
+          color?: string;
+          position?: number;
+          outcome?: TicketOutcome | null;
           created_at?: string;
         };
         Relationships: [];
@@ -506,6 +550,22 @@ export interface Database {
       member_has_permission: {
         Args: { target_workspace_id: string; target_permission: string };
         Returns: boolean;
+      };
+      chat_close_ticket: {
+        Args: { p_ticket_id: string; p_outcome: string; p_note?: string | null };
+        Returns: undefined;
+      };
+      chat_move_card: {
+        Args: { p_ticket_id: string; p_column_id: string };
+        Returns: undefined;
+      };
+      chat_ensure_board: {
+        Args: { p_workspace_id: string };
+        Returns: undefined;
+      };
+      chat_ticket_metrics: {
+        Args: { p_workspace_id: string; p_from: string; p_to: string; p_tz?: string };
+        Returns: Json;
       };
       chat_assign_ticket: {
         Args: { p_ticket_id: string; p_user_id: string | null };
