@@ -16,6 +16,9 @@ export const PERMISSIONS = [
   "implantation.edit",
   "radar.view",
   "radar.edit",
+  "chat.view",
+  "chat.send",
+  "chat.manage",
   "users.view",
   "users.create",
   "users.edit",
@@ -54,6 +57,9 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "implantation.edit": "Implantação — editar",
   "radar.view": "Radar — visualizar",
   "radar.edit": "Radar — editar",
+  "chat.view": "Conversas — visualizar",
+  "chat.send": "Conversas — enviar mensagens",
+  "chat.manage": "Conversas — conectar WhatsApp",
   "users.view": "Usuários — visualizar",
   "users.create": "Usuários — convidar",
   "users.edit": "Usuários — editar",
@@ -101,6 +107,10 @@ export const PERMISSION_GROUPS: Array<{ title: string; permissions: Permission[]
     permissions: ["radar.view", "radar.edit"],
   },
   {
+    title: "Conversas",
+    permissions: ["chat.view", "chat.send", "chat.manage"],
+  },
+  {
     title: "Usuários",
     permissions: ["users.view", "users.create", "users.edit", "users.remove"],
   },
@@ -128,6 +138,8 @@ export const ROLE_PRESET_PERMISSIONS: Record<
     "reports.view",
     "radar.view",
     "radar.edit",
+    "chat.view",
+    "chat.send",
   ]),
   customer_success: new Set([
     "dashboard.view",
@@ -142,6 +154,8 @@ export const ROLE_PRESET_PERMISSIONS: Record<
     "implantation.view",
     "radar.view",
     "radar.edit",
+    "chat.view",
+    "chat.send",
   ]),
   implantation: new Set([
     "dashboard.view",
@@ -151,6 +165,8 @@ export const ROLE_PRESET_PERMISSIONS: Record<
     "tickets.view",
     "tickets.edit",
     "radar.view",
+    "chat.view",
+    "chat.send",
   ]),
   viewer: new Set([
     "dashboard.view",
