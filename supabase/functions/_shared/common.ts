@@ -31,13 +31,15 @@ export async function requirePermission(
     { global: { headers: { Authorization: authHeader } } },
   );
 
-  const { data, error } = await userClient.auth.getUser();
+  // Valida o usuário e a permissão em paralelo (ambos usam o mesmo JWT)
+  const [{ data, error }, { data: allowed, error: permError }] = await Promise.all([
+    userClient.auth.getUser(),
+    userClient.rpc("member_has_permission", {
+      target_workspace_id: workspaceId,
+      target_permission: permission,
+    }),
+  ]);
   if (error || !data.user) return json({ error: "Sessão inválida." }, 401);
-
-  const { data: allowed, error: permError } = await userClient.rpc("member_has_permission", {
-    target_workspace_id: workspaceId,
-    target_permission: permission,
-  });
   if (permError || !allowed) return json({ error: "Sem permissão." }, 403);
 
   return { userId: data.user.id };
@@ -49,16 +51,18 @@ export async function loadEvolutionConfig(
   admin: SupabaseClient,
   workspaceId: string,
 ): Promise<(EvolutionConfig & { webhookToken: string }) | null> {
-  const { data: conn } = await admin
-    .from("whatsapp_connections")
-    .select("api_url, instance_name")
-    .eq("workspace_id", workspaceId)
-    .maybeSingle();
-  const { data: secret } = await admin
-    .from("whatsapp_connection_secrets")
-    .select("api_key, webhook_token")
-    .eq("workspace_id", workspaceId)
-    .maybeSingle();
+  const [{ data: conn }, { data: secret }] = await Promise.all([
+    admin
+      .from("whatsapp_connections")
+      .select("api_url, instance_name")
+      .eq("workspace_id", workspaceId)
+      .maybeSingle(),
+    admin
+      .from("whatsapp_connection_secrets")
+      .select("api_key, webhook_token")
+      .eq("workspace_id", workspaceId)
+      .maybeSingle(),
+  ]);
   if (!conn || !secret) return null;
   return {
     apiUrl: conn.api_url,

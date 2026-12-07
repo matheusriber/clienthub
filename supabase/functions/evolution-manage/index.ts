@@ -53,19 +53,27 @@ Deno.serve(async (request) => {
       const apiKey = body.apiKey?.trim() || existing?.apiKey;
       if (!apiKey) return json({ error: "Informe a API key da Evolution." }, 400);
 
-      await admin.from("whatsapp_connections").upsert({
+      const connUp = await admin.from("whatsapp_connections").upsert({
         workspace_id: body.workspaceId,
         api_url: apiUrl,
         instance_name: instanceName,
         status: "disconnected",
       });
-      await admin
+      if (connUp.error) {
+        console.error("whatsapp_connections upsert failed", connUp.error);
+        return json({ error: `Falha ao salvar conexão: ${connUp.error.message}` }, 500);
+      }
+      const secUp = await admin
         .from("whatsapp_connection_secrets")
         .upsert(
           existing
             ? { workspace_id: body.workspaceId, api_key: apiKey, webhook_token: existing.webhookToken }
             : { workspace_id: body.workspaceId, api_key: apiKey },
         );
+      if (secUp.error) {
+        console.error("whatsapp_connection_secrets upsert failed", secUp.error);
+        return json({ error: `Falha ao salvar segredo: ${secUp.error.message}` }, 500);
+      }
 
       const cfg = await loadEvolutionConfig(admin, body.workspaceId);
       if (!cfg) return json({ error: "Falha ao salvar." }, 500);

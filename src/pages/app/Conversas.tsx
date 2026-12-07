@@ -275,12 +275,30 @@ const Conversas = () => {
   const handleSend = async () => {
     const text = draft.trim();
     if (!text || !selected || sending) return;
+    // Mostra a mensagem na hora (otimista); a versão real substitui quando o servidor confirmar
+    const tempId = `temp-${Date.now()}`;
+    const optimistic = {
+      id: tempId,
+      workspace_id: workspaceId,
+      conversation_id: selected.id,
+      ticket_id: null,
+      external_id: null,
+      direction: "out",
+      body: text,
+      media_type: null,
+      status: "pending",
+      sent_by: currentUserId,
+      created_at: new Date().toISOString(),
+    } as ChatMessage;
+    queryClient.setQueryData<ChatMessage[]>(messagesKey, (old) => [...(old ?? []), optimistic]);
+    setDraft("");
     setSending(true);
     try {
       await sendMessage({ workspaceId, conversationId: selected.id, text });
-      setDraft("");
       await queryClient.invalidateQueries({ queryKey: messagesKey });
     } catch (error) {
+      queryClient.setQueryData<ChatMessage[]>(messagesKey, (old) => (old ?? []).filter((m) => m.id !== tempId));
+      setDraft(text);
       toast.error(error instanceof Error ? error.message : "Não foi possível enviar.");
     } finally {
       setSending(false);
