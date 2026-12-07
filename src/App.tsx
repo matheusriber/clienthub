@@ -26,6 +26,7 @@ import ClientMap from "./pages/app/ClientMap";
 import Gestao from "./pages/app/Gestao";
 import NPS from "./pages/app/NPS";
 import Reports from "./pages/app/Reports";
+import Conversas from "./pages/app/Conversas";
 import NotFound from "./pages/NotFound";
 import { FloatingWhatsApp } from "./components/FloatingWhatsApp";
 import { RequirePermission } from "./components/RequirePermission";
@@ -106,6 +107,7 @@ const App = () => (
                   <Route path="tickets" element={<Navigate to="/app/gestao" replace />} />
                   <Route path="nps" element={<RequirePermission permission="nps.view"><NPS /></RequirePermission>} />
                   <Route path="import" element={<Navigate to="/app/clients" replace />} />
+                  <Route path="conversas" element={<RequirePermission permission="chat.view"><Conversas /></RequirePermission>} />
                   <Route path="reports" element={<RequirePermission permission="reports.view"><Reports /></RequirePermission>} />
                 </Route>
               </Route>

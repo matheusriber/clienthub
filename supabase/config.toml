@@ -9,3 +9,7 @@ max_rows = 1000
 [auth]
 site_url = "https://clienthub.space"
 additional_redirect_urls = ["http://localhost:8080/**", "https://clienthub.space/**"]
+
+# Webhook chamado pela Evolution API (autenticado por token na URL, sem JWT)
+[functions.evolution-webhook]
+verify_jwt = false

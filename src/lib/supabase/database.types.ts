@@ -306,6 +306,111 @@ export interface Database {
         };
         Relationships: [];
       };
+      whatsapp_connections: {
+        Row: {
+          workspace_id: string;
+          api_url: string;
+          instance_name: string;
+          status: "disconnected" | "connecting" | "connected";
+          phone_number: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          workspace_id: string;
+          api_url: string;
+          instance_name: string;
+          status?: "disconnected" | "connecting" | "connected";
+          phone_number?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          workspace_id?: string;
+          api_url?: string;
+          instance_name?: string;
+          status?: "disconnected" | "connecting" | "connected";
+          phone_number?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      chat_conversations: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          remote_jid: string;
+          contact_name: string;
+          contact_phone: string;
+          last_message_at: string;
+          last_message_preview: string;
+          unread_count: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          remote_jid: string;
+          contact_name?: string;
+          contact_phone?: string;
+          last_message_at?: string;
+          last_message_preview?: string;
+          unread_count?: number;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          workspace_id?: string;
+          remote_jid?: string;
+          contact_name?: string;
+          contact_phone?: string;
+          last_message_at?: string;
+          last_message_preview?: string;
+          unread_count?: number;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      chat_messages: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          conversation_id: string;
+          external_id: string | null;
+          direction: "in" | "out";
+          body: string;
+          media_type: string | null;
+          status: "pending" | "sent" | "delivered" | "read" | "failed";
+          sent_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          conversation_id: string;
+          external_id?: string | null;
+          direction: "in" | "out";
+          body?: string;
+          media_type?: string | null;
+          status?: "pending" | "sent" | "delivered" | "read" | "failed";
+          sent_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          workspace_id?: string;
+          conversation_id?: string;
+          external_id?: string | null;
+          direction?: "in" | "out";
+          body?: string;
+          media_type?: string | null;
+          status?: "pending" | "sent" | "delivered" | "read" | "failed";
+          sent_by?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {

@@ -1,0 +1,165 @@
+// Recebe eventos da Evolution API. Autenticação por token na URL (?token=...).
+import { adminClient, corsHeaders, jidToPhone, json } from "../_shared/common.ts";
+
+function normalizeEvent(event: unknown): string {
+  return String(event ?? "").toLowerCase().replace(/_/g, ".");
+}
+
+function extractText(message: any): { body: string; mediaType: string | null } {
+  if (!message) return { body: "", mediaType: null };
+  if (typeof message.conversation === "string") return { body: message.conversation, mediaType: null };
+  if (message.extendedTextMessage?.text) return { body: message.extendedTextMessage.text, mediaType: null };
+  if (message.imageMessage) return { body: message.imageMessage.caption ?? "", mediaType: "image" };
+  if (message.videoMessage) return { body: message.videoMessage.caption ?? "", mediaType: "video" };
+  if (message.audioMessage) return { body: "", mediaType: "audio" };
+  if (message.documentMessage) {
+    return { body: message.documentMessage.fileName ?? message.documentMessage.caption ?? "", mediaType: "document" };
+  }
+  if (message.stickerMessage) return { body: "", mediaType: "sticker" };
+  return { body: "", mediaType: "other" };
+}
+
+function previewOf(body: string, mediaType: string | null): string {
+  if (body) return body.slice(0, 140);
+  const labels: Record<string, string> = {
+    image: "📷 Imagem",
+    video: "🎥 Vídeo",
+    audio: "🎤 Áudio",
+    document: "📄 Documento",
+    sticker: "Figurinha",
+    other: "Mensagem",
+  };
+  return labels[mediaType ?? "other"] ?? "Mensagem";
+}
+
+function mapStatus(raw: unknown): "sent" | "delivered" | "read" | null {
+  const value = String(raw ?? "").toUpperCase();
+  if (value.includes("READ") || value === "PLAYED") return "read";
+  if (value.includes("DELIVERY")) return "delivered";
+  if (value.includes("SERVER") || value === "SENT") return "sent";
+  return null;
+}
+
+Deno.serve(async (request) => {
+  if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+
+  const token = new URL(request.url).searchParams.get("token");
+  if (!token) return json({ error: "Unauthorized" }, 401);
+
+  const admin = adminClient();
+  const { data: secret } = await admin
+    .from("whatsapp_connection_secrets")
+    .select("workspace_id")
+    .eq("webhook_token", token)
+    .maybeSingle();
+  if (!secret) return json({ error: "Unauthorized" }, 401);
+
+  const workspaceId: string = secret.workspace_id;
+  const payload = await request.json().catch(() => null);
+  if (!payload) return json({ error: "Invalid payload" }, 400);
+
+  const event = normalizeEvent(payload.event);
+
+  try {
+    if (event === "connection.update") {
+      const state = payload.data?.state ?? payload.data?.connection;
+      const status = state === "open" ? "connected" : state === "connecting" ? "connecting" : "disconnected";
+      const owner = String(payload.data?.wuid ?? payload.sender ?? "").split("@")[0];
+      await admin
+        .from("whatsapp_connections")
+        .update({ status, ...(status === "connected" && owner ? { phone_number: owner } : {}) })
+        .eq("workspace_id", workspaceId);
+      return json({ ok: true });
+    }
+
+    if (event === "messages.update") {
+      const updates = Array.isArray(payload.data) ? payload.data : [payload.data];
+      for (const item of updates) {
+        const id = item?.keyId ?? item?.key?.id;
+        const status = mapStatus(item?.status);
+        if (id && status) {
+          await admin
+            .from("chat_messages")
+            .update({ status })
+            .eq("workspace_id", workspaceId)
+            .eq("external_id", id)
+            .eq("direction", "out");
+        }
+      }
+      return json({ ok: true });
+    }
+
+    if (event === "messages.upsert") {
+      const items = Array.isArray(payload.data) ? payload.data : [payload.data];
+      for (const item of items) {
+        const key = item?.key;
+        const jid: string | undefined = key?.remoteJid;
+        if (!jid || jid.endsWith("@g.us") || jid === "status@broadcast") continue;
+
+        const fromMe = Boolean(key.fromMe);
+        const { body, mediaType } = extractText(item.message);
+        const timestamp = item.messageTimestamp
+          ? new Date(Number(item.messageTimestamp) * 1000).toISOString()
+          : new Date().toISOString();
+
+        const { data: existing } = await admin
+          .from("chat_conversations")
+          .select("id, unread_count, contact_name")
+          .eq("workspace_id", workspaceId)
+          .eq("remote_jid", jid)
+          .maybeSingle();
+
+        let conversationId = existing?.id as string | undefined;
+        if (!conversationId) {
+          const { data: created, error } = await admin
+            .from("chat_conversations")
+            .insert({
+              workspace_id: workspaceId,
+              remote_jid: jid,
+              contact_phone: jidToPhone(jid),
+              contact_name: !fromMe && item.pushName ? item.pushName : jidToPhone(jid),
+            })
+            .select("id")
+            .single();
+          if (error || !created) throw error ?? new Error("conversation insert failed");
+          conversationId = created.id;
+        }
+
+        const externalId: string | null = key.id ?? null;
+        const { error: msgError } = await admin.from("chat_messages").insert({
+          workspace_id: workspaceId,
+          conversation_id: conversationId,
+          external_id: externalId,
+          direction: fromMe ? "out" : "in",
+          body,
+          media_type: mediaType,
+          status: fromMe ? "sent" : "delivered",
+          created_at: timestamp,
+        });
+
+        // 23505 = já existe (mensagem enviada pelo ClientHub ou evento duplicado)
+        if (msgError && msgError.code !== "23505") throw msgError;
+        if (msgError) continue;
+
+        const patch: Record<string, unknown> = {
+          last_message_at: timestamp,
+          last_message_preview: previewOf(body, mediaType),
+        };
+        if (!fromMe) {
+          patch.unread_count = (existing?.unread_count ?? 0) + 1;
+          if (item.pushName && (!existing?.contact_name || existing.contact_name === jidToPhone(jid))) {
+            patch.contact_name = item.pushName;
+          }
+        }
+        await admin.from("chat_conversations").update(patch).eq("id", conversationId);
+      }
+      return json({ ok: true });
+    }
+
+    return json({ ok: true, ignored: event });
+  } catch (error) {
+    console.error("evolution-webhook error", error);
+    return json({ error: "Falha ao processar evento." }, 500);
+  }
+});
