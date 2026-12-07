@@ -117,3 +117,68 @@ export function digitsOnly(value: string): string {
 export function jidToPhone(jid: string): string {
   return digitsOnly(jid.split("@")[0] ?? "");
 }
+
+export type TicketRow = {
+  id: string;
+  assigned_to: string | null;
+  first_response_at: string | null;
+  status: string;
+};
+
+/** Retorna o chamado aberto da conversa; se não houver, abre um novo (protocolo sequencial). */
+export async function ensureOpenTicket(
+  admin: SupabaseClient,
+  workspaceId: string,
+  conversationId: string,
+  openedAt: string,
+  assignTo: string | null = null,
+): Promise<TicketRow> {
+  const columns = "id, assigned_to, first_response_at, status";
+
+  const { data: open } = await admin
+    .from("chat_tickets")
+    .select(columns)
+    .eq("conversation_id", conversationId)
+    .in("status", ["open", "pending"])
+    .maybeSingle();
+  if (open) return open as TicketRow;
+
+  const { data: created, error } = await admin
+    .from("chat_tickets")
+    .insert({
+      workspace_id: workspaceId,
+      conversation_id: conversationId,
+      opened_at: openedAt,
+      assigned_to: assignTo,
+    })
+    .select(columns)
+    .single();
+
+  if (error || !created) {
+    // 23505: outro evento abriu o chamado ao mesmo tempo
+    const { data: again } = await admin
+      .from("chat_tickets")
+      .select(columns)
+      .eq("conversation_id", conversationId)
+      .in("status", ["open", "pending"])
+      .maybeSingle();
+    if (again) return again as TicketRow;
+    throw error ?? new Error("ticket insert failed");
+  }
+
+  await admin
+    .from("chat_conversations")
+    .update({ current_ticket_id: created.id })
+    .eq("id", conversationId);
+
+  return created as TicketRow;
+}
+
+/** Atendimento pendente que recebe/envia mensagem volta a ser "aberto" e sai do quadro. */
+export async function resumeIfPending(admin: SupabaseClient, ticket: TicketRow): Promise<void> {
+  if (ticket.status !== "pending") return;
+  await admin
+    .from("chat_tickets")
+    .update({ status: "open", outcome: null, closed_at: null, resolved_at: null, resolved_by: null, board_column_id: null })
+    .eq("id", ticket.id);
+}

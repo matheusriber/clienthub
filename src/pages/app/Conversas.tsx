@@ -2,18 +2,28 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, CheckCheck, Loader2, MessageCircle, Plus, Search, Send, Settings2 } from "lucide-react";
 import { toast } from "sonner";
+import { useSearchParams } from "react-router-dom";
 import { useData } from "@/contexts/DataContext";
 import { supabase } from "@/lib/supabase/client";
 import {
   fetchConnection,
   fetchConversations,
+  fetchConversationTickets,
   fetchMessages,
+  fetchTags,
+  fetchTeamMembers,
+  fetchTicketTags,
+  fetchTickets,
   markConversationRead,
   samePhone,
   sendMessage,
   type ChatConversation,
   type ChatMessage,
+  type ChatTag,
+  type ChatTicket,
 } from "@/lib/chat/api";
+import { formatDuration, SLA_TEXT_CLASS, slaTone } from "@/lib/chat/format";
+import { TicketPanel } from "@/components/chat/TicketPanel";
 import { ConnectWhatsAppDialog } from "@/components/chat/ConnectWhatsAppDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,6 +42,17 @@ const healthDot: Record<string, string> = {
   red: "bg-red-500",
 };
 
+function useNow(intervalMs = 30_000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), intervalMs);
+    return () => window.clearInterval(timer);
+  }, [intervalMs]);
+  return now;
+}
+
+type Tab = "fila" | "minhas" | "abertas" | "resolvidas";
+
 function formatTime(iso: string): string {
   const date = new Date(iso);
   const today = new Date();
@@ -48,15 +69,30 @@ function StatusTick({ status }: { status: ChatMessage["status"] }) {
   return <Check size={13} className="opacity-60" />;
 }
 
+function TicketDivider({ children, tone = "open" }: { children: React.ReactNode; tone?: "open" | "resolved" }) {
+  return (
+    <div className="flex items-center gap-3 py-1 text-[11px] text-muted-foreground">
+      <span className="h-px flex-1 bg-border/60" />
+      <span className={tone === "resolved" ? "text-emerald-400" : ""}>{children}</span>
+      <span className="h-px flex-1 bg-border/60" />
+    </div>
+  );
+}
+
 const Conversas = () => {
-  const { currentWorkspaceId, clients, can } = useData();
+  const { currentWorkspaceId, clients, can, currentUser } = useData();
+  const currentUserId = currentUser?.id as string;
+  const now = useNow();
   const workspaceId = currentWorkspaceId as string;
   const queryClient = useQueryClient();
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [searchParams] = useSearchParams();
+  const [selectedId, setSelectedId] = useState<string | null>(searchParams.get("c"));
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [tab, setTab] = useState<Tab>("fila");
+  const [tagFilter, setTagFilter] = useState<string>("");
   const [connectOpen, setConnectOpen] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
   const [newPhone, setNewPhone] = useState("");
@@ -75,6 +111,31 @@ const Conversas = () => {
     queryKey: ["chat-connection", workspaceId],
     queryFn: () => fetchConnection(workspaceId),
     enabled: !!workspaceId,
+  });
+  const ticketsQuery = useQuery({
+    queryKey: ["chat-tickets", workspaceId],
+    queryFn: () => fetchTickets(workspaceId),
+    enabled: !!workspaceId,
+  });
+  const tagsQuery = useQuery({
+    queryKey: ["chat-tags", workspaceId],
+    queryFn: () => fetchTags(workspaceId),
+    enabled: !!workspaceId,
+  });
+  const ticketTagsQuery = useQuery({
+    queryKey: ["chat-ticket-tags", workspaceId],
+    queryFn: () => fetchTicketTags(workspaceId),
+    enabled: !!workspaceId,
+  });
+  const membersQuery = useQuery({
+    queryKey: ["chat-members", workspaceId],
+    queryFn: () => fetchTeamMembers(workspaceId),
+    enabled: !!workspaceId,
+  });
+  const conversationTicketsQuery = useQuery({
+    queryKey: ["chat-conversation-tickets", selectedId],
+    queryFn: () => fetchConversationTickets(selectedId as string),
+    enabled: !!selectedId,
   });
   const messagesQuery = useQuery({
     queryKey: messagesKey,
@@ -96,6 +157,24 @@ const Conversas = () => {
         "postgres_changes",
         { event: "*", schema: "public", table: "chat_messages", filter: `workspace_id=eq.${workspaceId}` },
         () => void queryClient.invalidateQueries({ queryKey: ["chat-messages"] }),
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "chat_tickets", filter: `workspace_id=eq.${workspaceId}` },
+        () => {
+          void queryClient.invalidateQueries({ queryKey: ["chat-tickets", workspaceId] });
+          void queryClient.invalidateQueries({ queryKey: ["chat-conversation-tickets"] });
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "chat_ticket_tags", filter: `workspace_id=eq.${workspaceId}` },
+        () => void queryClient.invalidateQueries({ queryKey: ["chat-ticket-tags", workspaceId] }),
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "chat_tags", filter: `workspace_id=eq.${workspaceId}` },
+        () => void queryClient.invalidateQueries({ queryKey: ["chat-tags", workspaceId] }),
       )
       .on(
         "postgres_changes",
@@ -129,18 +208,69 @@ const Conversas = () => {
   const clientFor = (conversation: ChatConversation) =>
     clients.find((client) => samePhone(client.telefone, conversation.contact_phone));
 
+  const tickets = useMemo(() => ticketsQuery.data ?? [], [ticketsQuery.data]);
+  const allTags = useMemo(() => tagsQuery.data ?? [], [tagsQuery.data]);
+  const members = useMemo(() => membersQuery.data ?? [], [membersQuery.data]);
+  const ticketById = useMemo(() => new Map(tickets.map((t) => [t.id, t])), [tickets]);
+  const tagsByTicket = useMemo(() => {
+    const tagById = new Map(allTags.map((tag) => [tag.id, tag]));
+    const map = new Map<string, ChatTag[]>();
+    for (const link of ticketTagsQuery.data ?? []) {
+      const tag = tagById.get(link.tag_id);
+      if (!tag) continue;
+      map.set(link.ticket_id, [...(map.get(link.ticket_id) ?? []), tag]);
+    }
+    return map;
+  }, [allTags, ticketTagsQuery.data]);
+
+  const ticketOf = (conversation: ChatConversation): ChatTicket | undefined =>
+    conversation.current_ticket_id ? ticketById.get(conversation.current_ticket_id) : undefined;
+
+  const tabCounts = useMemo(() => {
+    const counts: Record<Tab, number> = { fila: 0, minhas: 0, abertas: 0, resolvidas: 0 };
+    for (const conversation of conversations) {
+      const ticket = conversation.current_ticket_id ? ticketById.get(conversation.current_ticket_id) : undefined;
+      if (ticket && ticket.status !== "resolved") {
+        counts.abertas += 1;
+        if (!ticket.assigned_to) counts.fila += 1;
+        if (ticket.assigned_to === currentUserId) counts.minhas += 1;
+      } else {
+        counts.resolvidas += 1;
+      }
+    }
+    return counts;
+  }, [conversations, ticketById, currentUserId]);
+
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
-    if (!term) return conversations;
-    return conversations.filter((c) => {
-      const clientName = clients.find((cl) => samePhone(cl.telefone, c.contact_phone))?.nome ?? "";
-      return [c.contact_name, c.contact_phone, clientName].some((v) => v.toLowerCase().includes(term));
+    return conversations.filter((conversation) => {
+      const ticket = conversation.current_ticket_id ? ticketById.get(conversation.current_ticket_id) : undefined;
+      const open = !!ticket && ticket.status !== "resolved";
+      if (tab === "fila" && !(open && !ticket?.assigned_to)) return false;
+      if (tab === "minhas" && !(open && ticket?.assigned_to === currentUserId)) return false;
+      if (tab === "abertas" && !open) return false;
+      if (tab === "resolvidas" && open) return false;
+      if (tagFilter && !(ticket && (tagsByTicket.get(ticket.id) ?? []).some((tag) => tag.id === tagFilter))) {
+        return false;
+      }
+      if (!term) return true;
+      const clientName = clients.find((cl) => samePhone(cl.telefone, conversation.contact_phone))?.nome ?? "";
+      return [conversation.contact_name, conversation.contact_phone, clientName, String(ticket?.number ?? "")].some(
+        (value) => value.toLowerCase().includes(term),
+      );
     });
-  }, [conversations, search, clients]);
+  }, [conversations, search, clients, tab, tagFilter, ticketById, tagsByTicket, currentUserId]);
 
   const connection = connectionQuery.data ?? null;
   const connected = connection?.status === "connected";
   const canSend = can("chat.send") && connected;
+
+  const refreshTickets = () => {
+    void queryClient.invalidateQueries({ queryKey: ["chat-tickets", workspaceId] });
+    void queryClient.invalidateQueries({ queryKey: ["chat-conversation-tickets"] });
+    void queryClient.invalidateQueries({ queryKey: ["chat-ticket-tags", workspaceId] });
+    void queryClient.invalidateQueries({ queryKey: ["chat-tags", workspaceId] });
+  };
 
   const handleSend = async () => {
     const text = draft.trim();
@@ -181,6 +311,12 @@ const Conversas = () => {
   };
 
   const selectedClient = selected ? clientFor(selected) : undefined;
+  const conversationTickets = conversationTicketsQuery.data ?? [];
+  const conversationTicketById = new Map(conversationTickets.map((ticket) => [ticket.id, ticket]));
+  const selectedTicket: ChatTicket | undefined = selected
+    ? (selected.current_ticket_id ? conversationTicketById.get(selected.current_ticket_id) : undefined) ??
+      (selected.current_ticket_id ? ticketById.get(selected.current_ticket_id) : undefined)
+    : undefined;
 
   return (
     <div className="flex h-[calc(100vh-9rem)] min-h-[480px] overflow-hidden rounded-xl border border-border/70 bg-card/40 backdrop-blur-md">
@@ -233,6 +369,42 @@ const Conversas = () => {
               className="h-9 pl-8 text-[13px]"
             />
           </div>
+          <div className="grid grid-cols-4 gap-1 rounded-lg bg-secondary/50 p-1">
+            {([
+              ["fila", "Fila"],
+              ["minhas", "Minhas"],
+              ["abertas", "Abertas"],
+              ["resolvidas", "Encerr."],
+            ] as Array<[Tab, string]>).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setTab(id)}
+                className={`rounded-md px-1 py-1.5 text-[11.5px] font-medium transition-colors ${
+                  tab === id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {label}
+                <span className={`ml-1 ${id === "fila" && tabCounts.fila > 0 ? "font-bold text-amber-400" : "opacity-60"}`}>
+                  {tabCounts[id]}
+                </span>
+              </button>
+            ))}
+          </div>
+          {allTags.length > 0 && (
+            <select
+              value={tagFilter}
+              onChange={(event) => setTagFilter(event.target.value)}
+              className="w-full rounded-md border border-border bg-secondary/60 px-2 py-1.5 text-[12px] outline-none"
+            >
+              <option value="">Todas as tags</option>
+              {allTags.map((tag) => (
+                <option key={tag.id} value={tag.id}>
+                  {tag.name}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
         <div className="flex-1 overflow-y-auto">
@@ -242,7 +414,9 @@ const Conversas = () => {
           {!conversationsQuery.isLoading && filtered.length === 0 && (
             <div className="p-6 text-center text-sm text-muted-foreground">
               {connected
-                ? "Nenhuma conversa ainda. As mensagens dos clientes aparecem aqui."
+                ? tab === "fila"
+                  ? "Fila vazia. Novos chamados dos clientes aparecem aqui."
+                  : "Nenhuma conversa nesta aba."
                 : can("chat.manage")
                   ? "Conecte o WhatsApp pela engrenagem acima para começar."
                   : "O WhatsApp ainda não foi conectado. Peça a um administrador."}
@@ -251,6 +425,12 @@ const Conversas = () => {
           {filtered.map((conversation) => {
             const client = clientFor(conversation);
             const active = conversation.id === selectedId;
+            const ticket = ticketOf(conversation);
+            const ticketOpen = !!ticket && ticket.status !== "resolved";
+            const ticketPending = ticket?.status === "pending";
+            const age = ticket ? now - new Date(ticket.opened_at).getTime() : 0;
+            const assignee = ticket?.assigned_to ? members.find((m) => m.id === ticket.assigned_to)?.name : null;
+            const chips = ticket ? tagsByTicket.get(ticket.id) ?? [] : [];
             return (
               <button
                 key={conversation.id}
@@ -283,6 +463,37 @@ const Conversas = () => {
                       </span>
                     )}
                   </div>
+                  {ticket && (
+                    <div className="mt-1 flex items-center gap-1.5 text-[11px]">
+                      <span className="text-muted-foreground">#{ticket.number}</span>
+                      {ticketOpen ? (
+                        <>
+                          {ticketPending ? (
+                            <span className="font-medium text-orange-400">⏸ Pendente</span>
+                          ) : (
+                            <span className={`font-medium ${SLA_TEXT_CLASS[slaTone(age)]}`}>⏱ {formatDuration(age)}</span>
+                          )}
+                          <span className="truncate text-muted-foreground">
+                            · {assignee ?? (ticket.assigned_to ? "…" : "Na fila")}
+                          </span>
+                        </>
+                      ) : (
+                        <span className={ticket.outcome === "cancelled" ? "text-slate-400" : "text-emerald-400"}>
+                          {ticket.outcome === "cancelled" ? "✕ Cancelado" : "✓ Concluído"}
+                        </span>
+                      )}
+                      {chips.slice(0, 2).map((tag) => (
+                        <span
+                          key={tag.id}
+                          className="max-w-[70px] truncate rounded-full px-1.5 py-px text-[10px] font-medium text-white"
+                          style={{ backgroundColor: tag.color }}
+                        >
+                          {tag.name}
+                        </span>
+                      ))}
+                      {chips.length > 2 && <span className="text-muted-foreground">+{chips.length - 2}</span>}
+                    </div>
+                  )}
                 </div>
               </button>
             );
@@ -307,6 +518,26 @@ const Conversas = () => {
                   {selectedClient && ` · ${selectedClient.cidade}/${selectedClient.estado} · CSM ${selectedClient.csm}`}
                 </div>
               </div>
+              {selectedTicket && (
+                <span
+                  className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                    selectedTicket.status === "pending"
+                      ? "bg-orange-500/15 text-orange-400"
+                      : selectedTicket.status === "open"
+                        ? "bg-amber-500/15 text-amber-400"
+                        : "bg-emerald-500/15 text-emerald-400"
+                  }`}
+                >
+                  #{selectedTicket.number} ·{" "}
+                  {selectedTicket.status === "pending"
+                    ? "Pendente"
+                    : selectedTicket.status === "open"
+                      ? "Aberto"
+                      : selectedTicket.outcome === "cancelled"
+                        ? "Cancelado"
+                        : "Concluído"}
+                </span>
+              )}
             </header>
 
             <div className="flex-1 space-y-2 overflow-y-auto px-5 py-4">
@@ -315,10 +546,22 @@ const Conversas = () => {
                   <Loader2 className="h-5 w-5 animate-spin" />
                 </div>
               )}
-              {messages.map((message) => {
+              {messages.map((message, index) => {
                 const mine = message.direction === "out";
+                const previousMessage = messages[index - 1];
+                const nextMessage = messages[index + 1];
+                const startsTicket = !!message.ticket_id && message.ticket_id !== previousMessage?.ticket_id;
+                const endsTicket = !!message.ticket_id && message.ticket_id !== nextMessage?.ticket_id;
+                const messageTicket = message.ticket_id ? conversationTicketById.get(message.ticket_id) : undefined;
                 return (
-                  <div key={message.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+                  <div key={message.id} className="space-y-2">
+                    {startsTicket && messageTicket && (
+                      <TicketDivider>
+                        Chamado #{messageTicket.number} aberto em{" "}
+                        {new Date(messageTicket.opened_at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}
+                      </TicketDivider>
+                    )}
+                  <div className={`flex ${mine ? "justify-end" : "justify-start"}`}>
                     <div
                       className={`max-w-[72%] rounded-2xl px-3.5 py-2 text-[13.5px] shadow-sm ${
                         mine ? "rounded-br-sm bg-primary text-primary-foreground" : "rounded-bl-sm bg-secondary text-foreground"
@@ -336,6 +579,17 @@ const Conversas = () => {
                       </div>
                     </div>
                   </div>
+                    {endsTicket && messageTicket?.status === "resolved" && messageTicket.resolved_at && (
+                      <TicketDivider tone="resolved">
+                        Chamado #{messageTicket.number} {messageTicket.outcome === "cancelled" ? "cancelado" : "concluído"}
+                        {messageTicket.resolved_by ? ` por ${members.find((m) => m.id === messageTicket.resolved_by)?.name ?? "—"}` : ""}
+                        {" · "}
+                        {formatDuration(
+                          new Date(messageTicket.resolved_at).getTime() - new Date(messageTicket.opened_at).getTime(),
+                        )}
+                      </TicketDivider>
+                    )}
+                  </div>
                 );
               })}
               <div ref={bottomRef} />
@@ -347,6 +601,12 @@ const Conversas = () => {
               ) : !connected ? (
                 <p className="text-center text-xs text-muted-foreground">WhatsApp desconectado — reconecte para responder.</p>
               ) : (
+                <div className="space-y-1.5">
+                  {selectedTicket?.status === "resolved" && (
+                    <p className="text-center text-[11px] text-muted-foreground">
+                      Atendimento encerrado. Enviar uma mensagem abre um novo atendimento atribuído a você.
+                    </p>
+                  )}
                 <div className="flex items-end gap-2">
                   <Textarea
                     value={draft}
@@ -365,11 +625,29 @@ const Conversas = () => {
                     {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send size={16} />}
                   </Button>
                 </div>
+                </div>
               )}
             </footer>
           </>
         )}
       </section>
+
+      {selected && selectedTicket && (
+        <TicketPanel
+          workspaceId={workspaceId}
+          ticket={selectedTicket}
+          history={conversationTickets}
+          client={selectedClient}
+          members={members}
+          allTags={allTags}
+          ticketTags={tagsByTicket.get(selectedTicket.id) ?? []}
+          currentUserId={currentUserId}
+          canWrite={can("chat.send")}
+          canManage={can("chat.manage")}
+          now={now}
+          onChanged={refreshTickets}
+        />
+      )}
 
       <ConnectWhatsAppDialog
         open={connectOpen}
