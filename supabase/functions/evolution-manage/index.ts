@@ -81,13 +81,28 @@ Deno.serve(async (request) => {
       // Cria a instância (ignora "já existe") e aponta o webhook para o ClientHub
       const created = await evolutionFetch(cfg, "/instance/create", {
         method: "POST",
-        body: { instanceName: cfg.instance, integration: "WHATSAPP-BAILEYS", qrcode: true },
+        body: { instanceName: cfg.instance, integration: "WHATSAPP-BAILEYS", qrcode: true, groupsIgnore: false },
       });
       if (!created.ok && created.status !== 403 && created.status !== 409) {
         if (created.status === 401) return json({ error: "API key recusada pela Evolution." }, 400);
         console.error("instance/create failed", created.status, created.data);
         return json({ error: "Não consegui falar com a Evolution API. Confira a URL e a API key." }, 502);
       }
+
+      // Garante que as mensagens de grupos não sejam ignoradas pela Evolution
+      const settings = await evolutionFetch(cfg, `/settings/set/${encodeURIComponent(cfg.instance)}`, {
+        method: "POST",
+        body: {
+          rejectCall: false,
+          msgCall: "",
+          groupsIgnore: false,
+          alwaysOnline: false,
+          readMessages: false,
+          readStatus: false,
+          syncFullHistory: false,
+        },
+      });
+      if (!settings.ok) console.error("settings/set failed", settings.status, JSON.stringify(settings.data)?.slice(0, 200));
 
       const hook = await evolutionFetch(cfg, `/webhook/set/${encodeURIComponent(cfg.instance)}`, {
         method: "POST",

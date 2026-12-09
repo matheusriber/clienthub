@@ -39,9 +39,16 @@ Deno.serve(async (request) => {
       admin.from("profiles").select("full_name, email").eq("id", auth.userId).maybeSingle(),
     ]);
     if (!cfg) return json({ error: "WhatsApp não configurado para este workspace." }, 409);
+    if (profileRes.error) console.error("profile lookup failed", profileRes.error);
 
     // Identifica quem está atendendo: "*Matheus:* texto" (primeiro nome em negrito no WhatsApp)
-    const fullName = profileRes.data?.full_name?.trim() || profileRes.data?.email?.split("@")[0] || "";
+    let fullName = profileRes.data?.full_name?.trim() || profileRes.data?.email?.split("@")[0] || "";
+    if (!fullName) {
+      // Plano B: dados da conta de login
+      const { data: authUser } = await admin.auth.admin.getUserById(auth.userId);
+      const meta = authUser?.user?.user_metadata ?? {};
+      fullName = String(meta.full_name ?? meta.name ?? "").trim() || authUser?.user?.email?.split("@")[0] || "";
+    }
     const agentName = fullName.split(/\s+/)[0] ?? "";
     const outgoingText = agentName ? `*${agentName}:* ${text}` : text;
 
@@ -80,7 +87,7 @@ Deno.serve(async (request) => {
 
     const sent = await evolutionFetch(cfg, `/message/sendText/${encodeURIComponent(cfg.instance)}`, {
       method: "POST",
-      body: { number: jidToPhone(conversation.remote_jid) || conversation.remote_jid, text: outgoingText },
+      body: { number: conversation.remote_jid.endsWith("@g.us") ? conversation.remote_jid : jidToPhone(conversation.remote_jid) || conversation.remote_jid, text: outgoingText },
     });
 
     if (!sent.ok) {

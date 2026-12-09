@@ -3,6 +3,7 @@ import {
   adminClient,
   corsHeaders,
   ensureOpenTicket,
+  evolutionFetch,
   fetchEvolutionMedia,
   jidToPhone,
   json,
@@ -106,9 +107,14 @@ Deno.serve(async (request) => {
       for (const item of items) {
         const key = item?.key;
         const jid: string | undefined = key?.remoteJid;
-        if (!jid || jid.endsWith("@g.us") || jid === "status@broadcast") continue;
+        if (!jid || jid === "status@broadcast" || jid.endsWith("@newsletter")) continue;
 
+        const isGroup = jid.endsWith("@g.us");
         const fromMe = Boolean(key.fromMe);
+        // Em grupos, quem escreveu é o participante (pushName), não o grupo
+        const senderName: string | null = isGroup
+          ? (fromMe ? null : item.pushName || jidToPhone(key.participantAlt ?? key.participant ?? "") || null)
+          : null;
         const { body, mediaType } = extractText(item.message);
         const timestamp = item.messageTimestamp
           ? new Date(Number(item.messageTimestamp) * 1000).toISOString()
@@ -123,13 +129,29 @@ Deno.serve(async (request) => {
 
         let conversationId = existing?.id as string | undefined;
         if (!conversationId) {
+          let groupName = "";
+          if (isGroup) {
+            evolutionCfg ??= await loadEvolutionConfig(admin, workspaceId);
+            if (evolutionCfg) {
+              const info = await evolutionFetch(
+                evolutionCfg,
+                `/group/findGroupInfos/${encodeURIComponent(evolutionCfg.instance)}?groupJid=${encodeURIComponent(jid)}`,
+              );
+              groupName = typeof info.data?.subject === "string" ? info.data.subject : "";
+            }
+          }
           const { data: created, error } = await admin
             .from("chat_conversations")
             .insert({
               workspace_id: workspaceId,
               remote_jid: jid,
-              contact_phone: jidToPhone(jid),
-              contact_name: !fromMe && item.pushName ? item.pushName : jidToPhone(jid),
+              is_group: isGroup,
+              contact_phone: isGroup ? "" : jidToPhone(jid),
+              contact_name: isGroup
+                ? groupName || "Grupo do WhatsApp"
+                : !fromMe && item.pushName
+                  ? item.pushName
+                  : jidToPhone(jid),
             })
             .select("id")
             .single();
@@ -162,6 +184,7 @@ Deno.serve(async (request) => {
           direction: fromMe ? "out" : "in",
           body,
           media_type: mediaType,
+          sender_name: senderName,
           status: fromMe ? "sent" : "delivered",
           created_at: timestamp,
         }).select("id").single();
@@ -179,13 +202,14 @@ Deno.serve(async (request) => {
             .is("first_response_at", null);
         }
 
+        const preview = previewOf(body, mediaType);
         const patch: Record<string, unknown> = {
           last_message_at: timestamp,
-          last_message_preview: previewOf(body, mediaType),
+          last_message_preview: isGroup && senderName ? `${senderName}: ${preview}`.slice(0, 140) : preview,
         };
         if (!fromMe) {
           patch.unread_count = (existing?.unread_count ?? 0) + 1;
-          if (item.pushName && (!existing?.contact_name || existing.contact_name === jidToPhone(jid))) {
+          if (!isGroup && item.pushName && (!existing?.contact_name || existing.contact_name === jidToPhone(jid))) {
             patch.contact_name = item.pushName;
           }
         }
