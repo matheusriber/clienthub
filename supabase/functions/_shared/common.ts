@@ -31,13 +31,15 @@ export async function requirePermission(
     { global: { headers: { Authorization: authHeader } } },
   );
 
-  const { data, error } = await userClient.auth.getUser();
+  // Valida o usuário e a permissão em paralelo (ambos usam o mesmo JWT)
+  const [{ data, error }, { data: allowed, error: permError }] = await Promise.all([
+    userClient.auth.getUser(),
+    userClient.rpc("member_has_permission", {
+      target_workspace_id: workspaceId,
+      target_permission: permission,
+    }),
+  ]);
   if (error || !data.user) return json({ error: "Sessão inválida." }, 401);
-
-  const { data: allowed, error: permError } = await userClient.rpc("member_has_permission", {
-    target_workspace_id: workspaceId,
-    target_permission: permission,
-  });
   if (permError || !allowed) return json({ error: "Sem permissão." }, 403);
 
   return { userId: data.user.id };
@@ -49,16 +51,18 @@ export async function loadEvolutionConfig(
   admin: SupabaseClient,
   workspaceId: string,
 ): Promise<(EvolutionConfig & { webhookToken: string }) | null> {
-  const { data: conn } = await admin
-    .from("whatsapp_connections")
-    .select("api_url, instance_name")
-    .eq("workspace_id", workspaceId)
-    .maybeSingle();
-  const { data: secret } = await admin
-    .from("whatsapp_connection_secrets")
-    .select("api_key, webhook_token")
-    .eq("workspace_id", workspaceId)
-    .maybeSingle();
+  const [{ data: conn }, { data: secret }] = await Promise.all([
+    admin
+      .from("whatsapp_connections")
+      .select("api_url, instance_name")
+      .eq("workspace_id", workspaceId)
+      .maybeSingle(),
+    admin
+      .from("whatsapp_connection_secrets")
+      .select("api_key, webhook_token")
+      .eq("workspace_id", workspaceId)
+      .maybeSingle(),
+  ]);
   if (!conn || !secret) return null;
   return {
     apiUrl: conn.api_url,
@@ -181,4 +185,86 @@ export async function resumeIfPending(admin: SupabaseClient, ticket: TicketRow):
     .from("chat_tickets")
     .update({ status: "open", outcome: null, closed_at: null, resolved_at: null, resolved_by: null, board_column_id: null })
     .eq("id", ticket.id);
+}
+
+// ---------------------------------------------------------------------------
+// Mídia (áudio, imagem, vídeo, documento)
+// ---------------------------------------------------------------------------
+const MIME_EXT: Record<string, string> = {
+  "audio/ogg": "ogg",
+  "audio/mpeg": "mp3",
+  "audio/mp4": "m4a",
+  "audio/aac": "aac",
+  "audio/webm": "webm",
+  "audio/amr": "amr",
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "video/mp4": "mp4",
+  "video/3gpp": "3gp",
+  "application/pdf": "pdf",
+};
+
+const MAX_MEDIA_BYTES = 15 * 1024 * 1024;
+
+function cleanMime(mime: unknown): string {
+  return typeof mime === "string" ? mime.split(";")[0].trim().toLowerCase() : "";
+}
+
+function decodeBase64(value: string): Uint8Array {
+  const raw = value.includes(",") ? value.slice(value.indexOf(",") + 1) : value;
+  const binary = atob(raw);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+/** Pede à Evolution o arquivo (base64) de uma mensagem de mídia já recebida. */
+export async function fetchEvolutionMedia(
+  cfg: EvolutionConfig,
+  externalId: string,
+): Promise<{ base64: string; mime: string | null } | null> {
+  const res = await evolutionFetch(cfg, `/chat/getBase64FromMediaMessage/${encodeURIComponent(cfg.instance)}`, {
+    method: "POST",
+    body: { message: { key: { id: externalId } }, convertToMp4: false },
+  });
+  const base64 = res.data?.base64 ?? res.data?.media;
+  if (!res.ok || typeof base64 !== "string" || !base64) {
+    console.error("getBase64FromMediaMessage failed", res.status, JSON.stringify(res.data)?.slice(0, 300));
+    return null;
+  }
+  return { base64, mime: res.data?.mimetype ?? res.data?.mimeType ?? null };
+}
+
+/** Guarda a mídia no Storage e grava o caminho na mensagem. */
+export async function storeMedia(
+  admin: SupabaseClient,
+  input: {
+    workspaceId: string;
+    conversationId: string;
+    messageId: string;
+    base64: string;
+    mime: string | null;
+  },
+): Promise<{ path: string; mime: string } | null> {
+  const mime = cleanMime(input.mime) || "application/octet-stream";
+  const bytes = decodeBase64(input.base64);
+  if (bytes.length === 0 || bytes.length > MAX_MEDIA_BYTES) return null;
+
+  const path = `${input.workspaceId}/${input.conversationId}/${input.messageId}.${MIME_EXT[mime] ?? "bin"}`;
+  const { error } = await admin.storage.from("chat-media").upload(path, bytes, { contentType: mime, upsert: true });
+  if (error) {
+    console.error("media upload failed", error);
+    return null;
+  }
+  const { error: updateError } = await admin
+    .from("chat_messages")
+    .update({ media_path: path, media_mime: mime })
+    .eq("id", input.messageId);
+  if (updateError) {
+    console.error("media path update failed", updateError);
+    return null;
+  }
+  return { path, mime };
 }

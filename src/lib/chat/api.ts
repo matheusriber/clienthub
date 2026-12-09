@@ -75,6 +75,11 @@ export function sendMessage(input: {
   return invokeFunction<{ ok: true; conversationId: string }>("evolution-send", input);
 }
 
+/** Baixa (se preciso) e devolve a URL assinada da mídia de uma mensagem. */
+export function loadMessageMedia(input: { workspaceId: string; messageId: string }) {
+  return invokeFunction<{ ok: true; url: string; mime: string | null }>("evolution-media", input);
+}
+
 type ManageResult = {
   ok: true;
   status?: "connected" | "connecting" | "disconnected";

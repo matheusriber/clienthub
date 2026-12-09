@@ -387,6 +387,8 @@ export interface Database {
           direction: "in" | "out";
           body: string;
           media_type: string | null;
+          media_path: string | null;
+          media_mime: string | null;
           status: "pending" | "sent" | "delivered" | "read" | "failed";
           sent_by: string | null;
           created_at: string;
@@ -400,6 +402,8 @@ export interface Database {
           direction: "in" | "out";
           body?: string;
           media_type?: string | null;
+          media_path?: string | null;
+          media_mime?: string | null;
           status?: "pending" | "sent" | "delivered" | "read" | "failed";
           sent_by?: string | null;
           created_at?: string;
@@ -413,6 +417,8 @@ export interface Database {
           direction?: "in" | "out";
           body?: string;
           media_type?: string | null;
+          media_path?: string | null;
+          media_mime?: string | null;
           status?: "pending" | "sent" | "delivered" | "read" | "failed";
           sent_by?: string | null;
           created_at?: string;

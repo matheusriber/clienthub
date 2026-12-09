@@ -24,6 +24,7 @@ import {
 } from "@/lib/chat/api";
 import { formatDuration, SLA_TEXT_CLASS, slaTone } from "@/lib/chat/format";
 import { TicketPanel } from "@/components/chat/TicketPanel";
+import { MessageMedia } from "@/components/chat/MessageMedia";
 import { ConnectWhatsAppDialog } from "@/components/chat/ConnectWhatsAppDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -275,12 +276,30 @@ const Conversas = () => {
   const handleSend = async () => {
     const text = draft.trim();
     if (!text || !selected || sending) return;
+    // Mostra a mensagem na hora (otimista); a versão real substitui quando o servidor confirmar
+    const tempId = `temp-${Date.now()}`;
+    const optimistic = {
+      id: tempId,
+      workspace_id: workspaceId,
+      conversation_id: selected.id,
+      ticket_id: null,
+      external_id: null,
+      direction: "out",
+      body: text,
+      media_type: null,
+      status: "pending",
+      sent_by: currentUserId,
+      created_at: new Date().toISOString(),
+    } as ChatMessage;
+    queryClient.setQueryData<ChatMessage[]>(messagesKey, (old) => [...(old ?? []), optimistic]);
+    setDraft("");
     setSending(true);
     try {
       await sendMessage({ workspaceId, conversationId: selected.id, text });
-      setDraft("");
       await queryClient.invalidateQueries({ queryKey: messagesKey });
     } catch (error) {
+      queryClient.setQueryData<ChatMessage[]>(messagesKey, (old) => (old ?? []).filter((m) => m.id !== tempId));
+      setDraft(text);
       toast.error(error instanceof Error ? error.message : "Não foi possível enviar.");
     } finally {
       setSending(false);
@@ -567,10 +586,13 @@ const Conversas = () => {
                         mine ? "rounded-br-sm bg-primary text-primary-foreground" : "rounded-bl-sm bg-secondary text-foreground"
                       }`}
                     >
-                      {message.media_type && !message.body && (
-                        <span className="italic opacity-80">
-                          {message.media_type === "audio" ? "🎤 Áudio" : message.media_type === "image" ? "📷 Imagem" : "📎 Anexo"} (abra no celular)
-                        </span>
+                      {message.media_type && message.media_type !== "other" && (
+                        <div className={message.body ? "mb-1.5" : ""}>
+                          <MessageMedia message={message} workspaceId={workspaceId} />
+                        </div>
+                      )}
+                      {message.media_type === "other" && !message.body && (
+                        <span className="italic opacity-80">📎 Anexo não suportado (abra no celular)</span>
                       )}
                       {message.body && <p className="whitespace-pre-wrap break-words">{message.body}</p>}
                       <div className="mt-1 flex items-center justify-end gap-1 text-[10px] opacity-70">

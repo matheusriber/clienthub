@@ -34,8 +34,16 @@ Deno.serve(async (request) => {
     if (auth instanceof Response) return auth;
 
     const admin = adminClient();
-    const cfg = await loadEvolutionConfig(admin, body.workspaceId);
+    const [cfg, profileRes] = await Promise.all([
+      loadEvolutionConfig(admin, body.workspaceId),
+      admin.from("profiles").select("full_name, email").eq("id", auth.userId).maybeSingle(),
+    ]);
     if (!cfg) return json({ error: "WhatsApp não configurado para este workspace." }, 409);
+
+    // Identifica quem está atendendo: "*Matheus:* texto" (primeiro nome em negrito no WhatsApp)
+    const fullName = profileRes.data?.full_name?.trim() || profileRes.data?.email?.split("@")[0] || "";
+    const agentName = fullName.split(/\s+/)[0] ?? "";
+    const outgoingText = agentName ? `*${agentName}:* ${text}` : text;
 
     let conversation: { id: string; remote_jid: string } | null = null;
 
@@ -72,7 +80,7 @@ Deno.serve(async (request) => {
 
     const sent = await evolutionFetch(cfg, `/message/sendText/${encodeURIComponent(cfg.instance)}`, {
       method: "POST",
-      body: { number: jidToPhone(conversation.remote_jid) || conversation.remote_jid, text },
+      body: { number: jidToPhone(conversation.remote_jid) || conversation.remote_jid, text: outgoingText },
     });
 
     if (!sent.ok) {
@@ -86,37 +94,40 @@ Deno.serve(async (request) => {
     // Quem responde assume o chamado; se a conversa estava resolvida, abre um novo
     const ticket = await ensureOpenTicket(admin, body.workspaceId, conversation.id, now, auth.userId);
     await resumeIfPending(admin, ticket);
-    await admin
-      .from("chat_tickets")
-      .update({
-        assigned_to: ticket.assigned_to ?? auth.userId,
-        first_response_at: ticket.first_response_at ?? now,
-      })
-      .eq("id", ticket.id);
 
-    const { data: message, error: insertError } = await admin
-      .from("chat_messages")
-      .insert({
-        workspace_id: body.workspaceId,
-        conversation_id: conversation.id,
-        ticket_id: ticket.id,
-        external_id: externalId,
-        direction: "out",
-        body: text,
-        status: "sent",
-        sent_by: auth.userId,
-        created_at: now,
-      })
-      .select("id")
-      .maybeSingle();
+    // Grava tudo em paralelo para responder mais rápido
+    const [, messageRes] = await Promise.all([
+      admin
+        .from("chat_tickets")
+        .update({
+          assigned_to: ticket.assigned_to ?? auth.userId,
+          first_response_at: ticket.first_response_at ?? now,
+        })
+        .eq("id", ticket.id),
+      admin
+        .from("chat_messages")
+        .insert({
+          workspace_id: body.workspaceId,
+          conversation_id: conversation.id,
+          ticket_id: ticket.id,
+          external_id: externalId,
+          direction: "out",
+          body: text,
+          status: "sent",
+          sent_by: auth.userId,
+          created_at: now,
+        })
+        .select("id")
+        .maybeSingle(),
+      admin
+        .from("chat_conversations")
+        .update({ last_message_at: now, last_message_preview: text.slice(0, 140) })
+        .eq("id", conversation.id),
+    ]);
+    const message = messageRes.data;
 
     // O webhook pode ter registrado a mensagem antes (23505): não é erro.
-    if (insertError && insertError.code !== "23505") throw insertError;
-
-    await admin
-      .from("chat_conversations")
-      .update({ last_message_at: now, last_message_preview: text.slice(0, 140) })
-      .eq("id", conversation.id);
+    if (messageRes.error && messageRes.error.code !== "23505") throw messageRes.error;
 
     return json({ ok: true, conversationId: conversation.id, messageId: message?.id ?? null });
   } catch (error) {

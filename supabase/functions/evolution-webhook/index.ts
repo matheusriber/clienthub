@@ -1,5 +1,15 @@
 // Recebe eventos da Evolution API. Autenticação por token na URL (?token=...).
-import { adminClient, corsHeaders, ensureOpenTicket, jidToPhone, json, resumeIfPending } from "../_shared/common.ts";
+import {
+  adminClient,
+  corsHeaders,
+  ensureOpenTicket,
+  fetchEvolutionMedia,
+  jidToPhone,
+  json,
+  loadEvolutionConfig,
+  resumeIfPending,
+  storeMedia,
+} from "../_shared/common.ts";
 
 function normalizeEvent(event: unknown): string {
   return String(event ?? "").toLowerCase().replace(/_/g, ".");
@@ -92,6 +102,7 @@ Deno.serve(async (request) => {
 
     if (event === "messages.upsert") {
       const items = Array.isArray(payload.data) ? payload.data : [payload.data];
+      let evolutionCfg: Awaited<ReturnType<typeof loadEvolutionConfig>> | undefined;
       for (const item of items) {
         const key = item?.key;
         const jid: string | undefined = key?.remoteJid;
@@ -143,7 +154,7 @@ Deno.serve(async (request) => {
         const ticket = await ensureOpenTicket(admin, workspaceId, conversationId, timestamp);
         await resumeIfPending(admin, ticket);
 
-        const { error: msgError } = await admin.from("chat_messages").insert({
+        const { data: insertedMessage, error: msgError } = await admin.from("chat_messages").insert({
           workspace_id: workspaceId,
           conversation_id: conversationId,
           ticket_id: ticket.id,
@@ -153,7 +164,7 @@ Deno.serve(async (request) => {
           media_type: mediaType,
           status: fromMe ? "sent" : "delivered",
           created_at: timestamp,
-        });
+        }).select("id").single();
 
         // 23505 = já existe (mensagem enviada pelo ClientHub ou evento duplicado)
         if (msgError && msgError.code !== "23505") throw msgError;
@@ -179,6 +190,29 @@ Deno.serve(async (request) => {
           }
         }
         await admin.from("chat_conversations").update(patch).eq("id", conversationId);
+
+        // Guarda áudio/imagem/vídeo/documento para poder ouvir e ver no ClientHub
+        if (mediaType && mediaType !== "other" && insertedMessage?.id) {
+          try {
+            const mediaMessage = item.message?.[`${mediaType}Message`];
+            let base64: string | null =
+              typeof item.message?.base64 === "string" ? item.message.base64 : typeof item.base64 === "string" ? item.base64 : null;
+            let mime: string | null = mediaMessage?.mimetype ?? null;
+            if (!base64 && externalId) {
+              evolutionCfg ??= await loadEvolutionConfig(admin, workspaceId);
+              const fetched = evolutionCfg ? await fetchEvolutionMedia(evolutionCfg, externalId) : null;
+              if (fetched) {
+                base64 = fetched.base64;
+                mime = fetched.mime ?? mime;
+              }
+            }
+            if (base64) {
+              await storeMedia(admin, { workspaceId, conversationId, messageId: insertedMessage.id, base64, mime });
+            }
+          } catch (mediaError) {
+            console.error("media handling failed", mediaError);
+          }
+        }
       }
       return json({ ok: true });
     }
