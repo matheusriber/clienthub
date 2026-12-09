@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CheckCheck, Loader2, MessageCircle, Plus, Search, Send, Settings2 } from "lucide-react";
+import { Check, CheckCheck, Loader2, MessageCircle, Plus, Search, Send, Settings2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { useSearchParams } from "react-router-dom";
 import { useData } from "@/contexts/DataContext";
@@ -25,6 +25,7 @@ import {
 import { formatDuration, SLA_TEXT_CLASS, slaTone } from "@/lib/chat/format";
 import { TicketPanel } from "@/components/chat/TicketPanel";
 import { MessageMedia } from "@/components/chat/MessageMedia";
+import { NewConversationDialog } from "@/components/chat/NewConversationDialog";
 import { ConnectWhatsAppDialog } from "@/components/chat/ConnectWhatsAppDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -96,8 +97,6 @@ const Conversas = () => {
   const [tagFilter, setTagFilter] = useState<string>("");
   const [connectOpen, setConnectOpen] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
-  const [newPhone, setNewPhone] = useState("");
-  const [newText, setNewText] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const conversationsKey = ["chat-conversations", workspaceId];
@@ -207,7 +206,7 @@ const Conversas = () => {
   }, [messages.length, selectedId]);
 
   const clientFor = (conversation: ChatConversation) =>
-    clients.find((client) => samePhone(client.telefone, conversation.contact_phone));
+    conversation.is_group ? undefined : clients.find((client) => samePhone(client.telefone, conversation.contact_phone));
 
   const tickets = useMemo(() => ticketsQuery.data ?? [], [ticketsQuery.data]);
   const allTags = useMemo(() => tagsQuery.data ?? [], [tagsQuery.data]);
@@ -255,7 +254,7 @@ const Conversas = () => {
         return false;
       }
       if (!term) return true;
-      const clientName = clients.find((cl) => samePhone(cl.telefone, conversation.contact_phone))?.nome ?? "";
+      const clientName = conversation.is_group ? "" : clients.find((cl) => samePhone(cl.telefone, conversation.contact_phone))?.nome ?? "";
       return [conversation.contact_name, conversation.contact_phone, clientName, String(ticket?.number ?? "")].some(
         (value) => value.toLowerCase().includes(term),
       );
@@ -306,22 +305,21 @@ const Conversas = () => {
     }
   };
 
-  const handleNewConversation = async () => {
-    if (!newPhone.trim() || !newText.trim()) return;
+  const handleStartConversation = async (input: { phone: string; name: string; text: string; conversationId?: string }) => {
+    if (!input.text.trim()) return;
     setSending(true);
     try {
-      const match = clients.find((client) => samePhone(client.telefone, newPhone));
+      const match = clients.find((client) => samePhone(client.telefone, input.phone));
       const res = await sendMessage({
         workspaceId,
-        phone: newPhone,
-        text: newText,
-        contactName: match?.nome,
+        text: input.text,
+        ...(input.conversationId
+          ? { conversationId: input.conversationId }
+          : { phone: input.phone, contactName: match?.nome ?? input.name }),
       });
       await queryClient.invalidateQueries({ queryKey: conversationsKey });
       setSelectedId(res.conversationId);
       setNewOpen(false);
-      setNewPhone("");
-      setNewText("");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível enviar.");
     } finally {
@@ -466,6 +464,7 @@ const Conversas = () => {
                   <div className="flex items-center justify-between gap-2">
                     <span className="flex min-w-0 items-center gap-1.5 truncate text-[13px] font-semibold">
                       {client && <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${healthDot[client.saude]}`} />}
+                      {conversation.is_group && <Users size={12} className="shrink-0 text-muted-foreground" />}
                       <span className="truncate">{client?.nome ?? conversation.contact_name}</span>
                     </span>
                     <span className="shrink-0 text-[11px] text-muted-foreground">
@@ -533,7 +532,7 @@ const Conversas = () => {
               <div className="min-w-0">
                 <div className="truncate text-[14px] font-semibold">{selectedClient?.nome ?? selected.contact_name}</div>
                 <div className="truncate text-[12px] text-muted-foreground">
-                  +{selected.contact_phone}
+                  {selected.is_group ? "Grupo do WhatsApp" : `+${selected.contact_phone}`}
                   {selectedClient && ` · ${selectedClient.cidade}/${selectedClient.estado} · CSM ${selectedClient.csm}`}
                 </div>
               </div>
@@ -586,6 +585,9 @@ const Conversas = () => {
                         mine ? "rounded-br-sm bg-primary text-primary-foreground" : "rounded-bl-sm bg-secondary text-foreground"
                       }`}
                     >
+                      {selected.is_group && !mine && message.sender_name && (
+                        <div className="mb-0.5 text-[11px] font-semibold text-primary/80">{message.sender_name}</div>
+                      )}
                       {message.media_type && message.media_type !== "other" && (
                         <div className={message.body ? "mb-1.5" : ""}>
                           <MessageMedia message={message} workspaceId={workspaceId} />
@@ -660,6 +662,7 @@ const Conversas = () => {
           ticket={selectedTicket}
           history={conversationTickets}
           client={selectedClient}
+          isGroup={selected.is_group}
           members={members}
           allTags={allTags}
           ticketTags={tagsByTicket.get(selectedTicket.id) ?? []}
@@ -679,22 +682,15 @@ const Conversas = () => {
         onChanged={() => void queryClient.invalidateQueries({ queryKey: ["chat-connection", workspaceId] })}
       />
 
-      <Dialog open={newOpen} onOpenChange={setNewOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Nova conversa</DialogTitle>
-            <DialogDescription>Envie a primeira mensagem para um número (DDD + telefone).</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3">
-            <Input placeholder="(11) 99999-9999" value={newPhone} onChange={(e) => setNewPhone(e.target.value)} />
-            <Textarea placeholder="Mensagem" value={newText} onChange={(e) => setNewText(e.target.value)} rows={3} />
-            <Button onClick={handleNewConversation} disabled={sending || !newPhone.trim() || !newText.trim()}>
-              {sending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Enviar
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <NewConversationDialog
+        open={newOpen}
+        onOpenChange={setNewOpen}
+        clients={clients}
+        conversations={conversations}
+        sending={sending}
+        onStart={(input) => void handleStartConversation(input)}
+        onOpenExisting={(id) => setSelectedId(id)}
+      />
     </div>
   );
 };

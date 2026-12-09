@@ -345,6 +345,7 @@ export interface Database {
           remote_jid: string;
           contact_name: string;
           contact_phone: string;
+          is_group: boolean;
           last_message_at: string;
           last_message_preview: string;
           unread_count: number;
@@ -357,6 +358,7 @@ export interface Database {
           remote_jid: string;
           contact_name?: string;
           contact_phone?: string;
+          is_group?: boolean;
           last_message_at?: string;
           last_message_preview?: string;
           unread_count?: number;
@@ -369,6 +371,7 @@ export interface Database {
           remote_jid?: string;
           contact_name?: string;
           contact_phone?: string;
+          is_group?: boolean;
           last_message_at?: string;
           last_message_preview?: string;
           unread_count?: number;
@@ -389,6 +392,7 @@ export interface Database {
           media_type: string | null;
           media_path: string | null;
           media_mime: string | null;
+          sender_name: string | null;
           status: "pending" | "sent" | "delivered" | "read" | "failed";
           sent_by: string | null;
           created_at: string;
@@ -404,6 +408,7 @@ export interface Database {
           media_type?: string | null;
           media_path?: string | null;
           media_mime?: string | null;
+          sender_name?: string | null;
           status?: "pending" | "sent" | "delivered" | "read" | "failed";
           sent_by?: string | null;
           created_at?: string;
@@ -419,6 +424,7 @@ export interface Database {
           media_type?: string | null;
           media_path?: string | null;
           media_mime?: string | null;
+          sender_name?: string | null;
           status?: "pending" | "sent" | "delivered" | "read" | "failed";
           sent_by?: string | null;
           created_at?: string;

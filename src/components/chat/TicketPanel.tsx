@@ -22,6 +22,7 @@ type Props = {
   ticket: ChatTicket;
   history: ChatTicket[];
   client?: Client;
+  isGroup?: boolean;
   members: TeamMember[];
   allTags: ChatTag[];
   ticketTags: ChatTag[];
@@ -48,6 +49,7 @@ export function TicketPanel({
   ticket,
   history,
   client,
+  isGroup,
   members,
   allTags,
   ticketTags,
@@ -299,6 +301,8 @@ export function TicketPanel({
             <Row label="NPS">{client.nps}</Row>
             <Row label="CSM">{client.csm}</Row>
           </div>
+        ) : isGroup ? (
+          <p className="text-[12px] text-muted-foreground">Conversa de grupo do WhatsApp.</p>
         ) : (
           <p className="text-[12px] text-muted-foreground">
             Número não cadastrado em Clientes. Cadastre o telefone para vincular automaticamente.

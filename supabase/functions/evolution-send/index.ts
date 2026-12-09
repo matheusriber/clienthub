@@ -87,7 +87,7 @@ Deno.serve(async (request) => {
 
     const sent = await evolutionFetch(cfg, `/message/sendText/${encodeURIComponent(cfg.instance)}`, {
       method: "POST",
-      body: { number: jidToPhone(conversation.remote_jid) || conversation.remote_jid, text: outgoingText },
+      body: { number: conversation.remote_jid.endsWith("@g.us") ? conversation.remote_jid : jidToPhone(conversation.remote_jid) || conversation.remote_jid, text: outgoingText },
     });
 
     if (!sent.ok) {
