@@ -96,7 +96,7 @@ Deno.serve(async (request) => {
             enabled: true,
             url: webhookUrl(cfg.webhookToken),
             webhookByEvents: false,
-            webhookBase64: false,
+            webhookBase64: true,
             events: WEBHOOK_EVENTS,
           },
         },
