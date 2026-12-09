@@ -539,6 +539,34 @@ export interface Database {
         Update: { ticket_id?: string; tag_id?: string; workspace_id?: string };
         Relationships: [];
       };
+      chat_ticket_events: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          ticket_id: string;
+          event_type:
+            | "opened"
+            | "assigned"
+            | "unassigned"
+            | "closed"
+            | "pending"
+            | "reopened"
+            | "resumed"
+            | "moved"
+            | "tag_added"
+            | "tag_removed";
+          actor_id: string | null;
+          target_user_id: string | null;
+          outcome: string | null;
+          note: string | null;
+          from_value: string | null;
+          to_value: string | null;
+          created_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {

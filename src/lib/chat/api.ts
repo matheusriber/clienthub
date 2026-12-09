@@ -7,6 +7,7 @@ export type ChatTicket = Database["public"]["Tables"]["chat_tickets"]["Row"];
 export type BoardColumn = Database["public"]["Tables"]["chat_board_columns"]["Row"];
 export type { TicketOutcome };
 export type ChatTag = Database["public"]["Tables"]["chat_tags"]["Row"];
+export type ChatTicketEvent = Database["public"]["Tables"]["chat_ticket_events"]["Row"];
 export type ChatTicketTag = Database["public"]["Tables"]["chat_ticket_tags"]["Row"];
 export type WhatsAppConnection = Database["public"]["Tables"]["whatsapp_connections"]["Row"];
 
@@ -322,4 +323,60 @@ export function samePhone(a: string, b: string): boolean {
   if (!x || !y) return false;
   // Compara os 8 últimos dígitos: tolera 9º dígito e formatação
   return x.slice(-8) === y.slice(-8) && x.slice(0, 2) === y.slice(0, 2);
+}
+
+// ---------------------------------------------------------------------------
+// Histórico (lastro): chamados antigos, conversa de cada chamado e registro de eventos
+// ---------------------------------------------------------------------------
+export type HistoryTicket = ChatTicket & { contact_name: string; contact_phone: string };
+
+export async function fetchTicketHistory(workspaceId: string, from: Date | null): Promise<HistoryTicket[]> {
+  let query = supabase
+    .from("chat_tickets")
+    .select("*")
+    .eq("workspace_id", workspaceId)
+    .order("opened_at", { ascending: false })
+    .limit(1000);
+  if (from) query = query.gte("opened_at", from.toISOString());
+  const { data: tickets, error } = await query;
+  if (error) throw error;
+  const rows = tickets ?? [];
+  if (rows.length === 0) return [];
+
+  const conversationIds = [...new Set(rows.map((ticket) => ticket.conversation_id))];
+  const contacts = new Map<string, { contact_name: string; contact_phone: string }>();
+  for (let i = 0; i < conversationIds.length; i += 200) {
+    const { data, error: convError } = await supabase
+      .from("chat_conversations")
+      .select("id, contact_name, contact_phone")
+      .in("id", conversationIds.slice(i, i + 200));
+    if (convError) throw convError;
+    for (const row of data ?? []) contacts.set(row.id, { contact_name: row.contact_name, contact_phone: row.contact_phone });
+  }
+  return rows.map((ticket) => ({
+    ...ticket,
+    contact_name: contacts.get(ticket.conversation_id)?.contact_name ?? "",
+    contact_phone: contacts.get(ticket.conversation_id)?.contact_phone ?? "",
+  }));
+}
+
+export async function fetchTicketMessages(ticketId: string): Promise<ChatMessage[]> {
+  const { data, error } = await supabase
+    .from("chat_messages")
+    .select("*")
+    .eq("ticket_id", ticketId)
+    .order("created_at", { ascending: true })
+    .limit(5000);
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function fetchTicketEvents(ticketId: string): Promise<ChatTicketEvent[]> {
+  const { data, error } = await supabase
+    .from("chat_ticket_events")
+    .select("*")
+    .eq("ticket_id", ticketId)
+    .order("created_at", { ascending: true });
+  if (error) throw error;
+  return data ?? [];
 }

@@ -36,3 +36,15 @@ export const TAG_COLORS = [
   "#14b8a6",
   "#64748b",
 ];
+
+export const OUTCOME_LABEL: Record<string, string> = {
+  completed: "Concluído",
+  pending: "Pendente",
+  cancelled: "Cancelado",
+};
+
+export const STATUS_LABEL: Record<string, string> = {
+  open: "Aberto",
+  pending: "Pendente",
+  resolved: "Encerrado",
+};
