@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText, Loader2, Mic, Image as ImageIcon, Video } from "lucide-react";
 import { toast } from "sonner";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase/client";
 import { loadMessageMedia, type ChatMessage } from "@/lib/chat/api";
 
@@ -13,7 +13,18 @@ const LABELS: Record<string, string> = {
   sticker: "Figurinha",
 };
 
-/** Mostra áudio/imagem/vídeo/documento de uma mensagem; baixa da Evolution sob demanda. */
+// Mídias já tentadas nesta sessão (evita repetir) e fila para baixar uma por vez.
+const attempted = new Set<string>();
+const failed = new Set<string>();
+let downloadQueue: Promise<unknown> = Promise.resolve();
+
+function enqueueDownload<T>(task: () => Promise<T>): Promise<T> {
+  const run = downloadQueue.then(task, task);
+  downloadQueue = run.catch(() => undefined);
+  return run;
+}
+
+/** Mostra áudio/imagem/vídeo/documento de uma mensagem; baixa da Evolution automaticamente se ainda não estiver guardada. */
 export function MessageMedia({ message, workspaceId }: { message: ChatMessage; workspaceId: string }) {
   const queryClient = useQueryClient();
   const [loading, setLoading] = useState(false);
@@ -31,17 +42,37 @@ export function MessageMedia({ message, workspaceId }: { message: ChatMessage; w
     },
   });
 
-  const handleLoad = async () => {
+  const [hasFailed, setHasFailed] = useState(failed.has(message.id));
+
+  const download = async () => {
     setLoading(true);
+    setHasFailed(false);
+    failed.delete(message.id);
     try {
-      await loadMessageMedia({ workspaceId, messageId: message.id });
+      await enqueueDownload(() => loadMessageMedia({ workspaceId, messageId: message.id }));
       await queryClient.invalidateQueries({ queryKey: ["chat-messages"] });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Não foi possível carregar o arquivo.");
+      failed.add(message.id);
+      setHasFailed(true);
+      if (error instanceof Error && attempted.size < 3) toast.error(error.message);
     } finally {
       setLoading(false);
     }
   };
+
+  // Baixa sozinho ao aparecer na tela. Mensagens muito recentes esperam um pouco,
+  // porque o servidor já está guardando o arquivo ao receber o evento.
+  useEffect(() => {
+    if (message.media_path || attempted.has(message.id)) return;
+    const age = Date.now() - new Date(message.created_at).getTime();
+    const wait = age < 6000 ? 6000 - age : 0;
+    const timer = window.setTimeout(() => {
+      attempted.add(message.id);
+      void download();
+    }, wait);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [message.id, message.media_path]);
 
   const url = urlQuery.data;
 
@@ -63,15 +94,24 @@ export function MessageMedia({ message, workspaceId }: { message: ChatMessage; w
   }
 
   const Icon = type === "audio" ? Mic : type === "image" ? ImageIcon : type === "video" ? Video : FileText;
+  const busy = loading || (!!message.media_path && urlQuery.isLoading) || (!message.media_path && !hasFailed);
+
+  if (busy) {
+    return (
+      <span className="flex items-center gap-2 text-[13px] opacity-80">
+        <Loader2 size={15} className="animate-spin" /> Carregando {label.toLowerCase()}...
+      </span>
+    );
+  }
+
   return (
     <button
       type="button"
-      onClick={() => void handleLoad()}
-      disabled={loading || (!!message.media_path && urlQuery.isLoading)}
-      className="flex items-center gap-2 rounded-lg border border-current/20 px-3 py-2 text-[13px] opacity-90 hover:opacity-100 disabled:opacity-60"
+      onClick={() => void download()}
+      className="flex items-center gap-2 rounded-lg border border-current/20 px-3 py-2 text-[13px] opacity-90 hover:opacity-100"
     >
-      {loading || urlQuery.isLoading ? <Loader2 size={15} className="animate-spin" /> : <Icon size={15} />}
-      {loading ? "Carregando..." : `Carregar ${label.toLowerCase()}`}
+      <Icon size={15} />
+      Não carregou. Tentar de novo
     </button>
   );
 }
