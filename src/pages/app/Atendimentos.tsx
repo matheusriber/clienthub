@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase/client";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { IndicatorsView } from "@/components/chat/IndicatorsView";
 import { BoardView } from "@/components/chat/BoardView";
+import { HistoryView } from "@/components/chat/HistoryView";
 
 const Atendimentos = () => {
   const { currentWorkspaceId } = useData();
@@ -17,6 +18,7 @@ const Atendimentos = () => {
     const refresh = () => {
       void queryClient.invalidateQueries({ queryKey: ["chat-board-tickets", workspaceId] });
       void queryClient.invalidateQueries({ queryKey: ["chat-metrics"] });
+      void queryClient.invalidateQueries({ queryKey: ["chat-history", workspaceId] });
     };
     const channel = supabase
       .channel(`atendimentos-${workspaceId}`)
@@ -41,12 +43,16 @@ const Atendimentos = () => {
       <TabsList>
         <TabsTrigger value="indicadores">Indicadores</TabsTrigger>
         <TabsTrigger value="quadro">Quadro</TabsTrigger>
+        <TabsTrigger value="historico">Histórico</TabsTrigger>
       </TabsList>
       <TabsContent value="indicadores">
         <IndicatorsView workspaceId={workspaceId} />
       </TabsContent>
       <TabsContent value="quadro">
         <BoardView workspaceId={workspaceId} />
+      </TabsContent>
+      <TabsContent value="historico">
+        <HistoryView workspaceId={workspaceId} />
       </TabsContent>
     </Tabs>
   );
